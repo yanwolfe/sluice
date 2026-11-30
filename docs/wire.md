@@ -117,6 +117,17 @@ Claude Code 2.1.332 shows that message, on `401` or `403`, as a payment past due
 is Pro or Max, and as subscription access turned off by the organization otherwise. Its usage
 address answered `403`, and minutes later `429`.
 
+**A model the plan does not include (2026-11-27, from Claude Code 2.1.332's record of the answer).**
+A Team seat of the basic tier, whose usage lists no Fable share, answered a Fable request `429` with
+`{"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for this
+model.","details":{"error_code":"credits_required","can_user_purchase_credits":false,"has_chargeable_saved_payment_method":true,"disabled_reason":"org_level_disabled","exhausted_included_allowance":false,"model":"claude-fable-5-2","model_display_name":"Fable","notice":{…}}}}`
+while it answered Opus requests normally. Its headers were not captured. Claude Code shows that as
+"Fable 5.2 requires usage credits" and, as read in its program, from then until it is restarted offers
+the model only for usage credits, whichever account would answer next. Not seen:
+`exhausted_included_allowance: true`, taken for an allowance that is used up, and the same code for a
+long context, which Claude Code tells apart by a message that says "long context". Sluice takes
+neither to say the plan lacks the model.
+
 **Claude's meter (fitted 2026-11-14).** Claude reports a share and never what the share is of. Fitted
 with `script/fit.py` to 26 hours of Sluice's own histories: 13,000 requests on Opus 5.5 and Fable 5.2
 through a seat of five times the usage and a plan of twenty, 34 and 23 points of their weeks and 206

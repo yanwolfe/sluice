@@ -161,6 +161,17 @@ import Testing
         #expect(Claude().barred(status: 403, body: Data(#"{"type":"error","error":{"type":"permission_error","message":"model: not available"}}"#.utf8)) == nil)
     }
 
+    /// A seat without Fable told Claude Code that Fable wants usage credits, while another seat of its pool had it.
+    @Test func aPlanWithNoAllowanceOfTheModelLacksItAndOneUsedUpOrALongContextDoesNot() {
+        // As answered to a Team seat of the basic tier asked for Fable, its `notice` left out.
+        let lacked = #"{"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for this model.","details":{"error_code":"credits_required","can_user_purchase_credits":false,"has_chargeable_saved_payment_method":true,"disabled_reason":"org_level_disabled","exhausted_included_allowance":false,"model":"claude-fable-5-2","model_display_name":"Fable"}},"request_id":"req_011ChT9dJUaVSJRNt412BkXf"}"#
+        #expect(Claude().lacksModel(status: 429, body: Data(lacked.utf8)))
+        #expect(!Claude().lacksModel(status: 429, body: Data(lacked.replacingOccurrences(of: #"allowance":false"#, with: #"allowance":true"#).utf8)))
+        #expect(!Claude().lacksModel(status: 429, body: Data(lacked.replacingOccurrences(of: "for this model", with: "for long context requests").utf8)))
+        // A bare rate limit, as a request that is not Claude Code's is answered.
+        #expect(!Claude().lacksModel(status: 429, body: Data(#"{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}"#.utf8)))
+    }
+
     @Test func aWindowTheResponseOmitsIsNotReported() {
         #expect(reading(200, ["7d-reset": "9000", "7d-utilization": "0"]).windows.map(\.name) == ["7d"])
     }

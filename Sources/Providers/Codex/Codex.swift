@@ -166,6 +166,9 @@ public struct Codex: Provider {
     /// Nothing of the kind has been captured yet; a 401 to a call of Sluice's own is still read as a sign-in that is gone.
     public func barred(status: Int, body: Data) -> Barred? { nil }
 
+    /// How a plan without the model answers has not been captured.
+    public func lacksModel(status: Int, body: Data) -> Bool { false }
+
     private struct Grant: Decodable {
         var access_token: String
         var refresh_token: String?

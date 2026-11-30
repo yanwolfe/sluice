@@ -100,6 +100,8 @@ actor Accounts {
         var streaming = 0
         /// Why it cannot serve; nil when nothing is known to be wrong.
         var problem: Problem?
+        /// The models its plan does not include, as its answers said.
+        var without: Set<String> = []
         /// When its usage was last told, and its resets last asked for.
         var usageAsked: Date?
         var resetsAsked: Date?
@@ -173,20 +175,27 @@ actor Accounts {
     func signedIn(_ account: Account) throws {
         try save(account)
         run[account.id]?.problem = nil
+        run[account.id]?.without = []
     }
 
     /// The profile the caller's folder belongs to, and the accounts to try for a request for `model`, in
-    /// order: its pool at the provider, or of that pool the one account a pin in the address names, without
-    /// those barred while any is not. With them, all of the accounts the request could be answered by, for
-    /// when those tried all refuse.
+    /// order: its pool at the provider, or of that pool the one account a pin in the address names. With
+    /// them, all of the accounts the request could be answered by, for when those tried all refuse.
     func candidates(provider: String, pin: String?, folder: String?, conversation: String?, model: String?) throws -> (profile: String, accounts: [Account], pool: [Account]) {
-        let config = try storage.config(), now = Date()
+        let config = try storage.config()
         let profile = folder.map { config.profile(for: $0) } ?? Config.defaultProfile
         var pool = config.pool(accounts.filter { $0.provider == provider }, for: profile)
         if let pin { pool = pool.filter { $0.label == pin } }
-        let able = pool.filter { if case .barred = run[$0.id]?.problem { false } else { true } }, tried = able.isEmpty ? pool : able
-        let order = pin == nil ? memory.router.order(tried.map { standing($0, now: now) }, conversation: conversation, model: model, now: now) : tried.map(\.id)
-        return (profile, order.compactMap { id in tried.first { $0.id == id } }, pool)
+        return (profile, order(pool, pinned: pin != nil, conversation: conversation, model: model), pool)
+    }
+
+    /// The accounts of `pool` to try for a request for `model`, in order: without those barred or whose
+    /// plan does not include the model, while any is neither.
+    func order(_ pool: [Account], pinned: Bool, conversation: String?, model: String?) -> [Account] {
+        let now = Date()
+        let able = pool.filter { if case .barred = run[$0.id]?.problem { false } else { has($0.id, model) } }, tried = able.isEmpty ? pool : able
+        let order = pinned ? tried.map(\.id) : memory.router.order(tried.map { standing($0, now: now) }, conversation: conversation, model: model, now: now)
+        return order.compactMap { id in tried.first { $0.id == id } }
     }
 
     var all: [Account] { accounts }
@@ -196,8 +205,20 @@ actor Accounts {
         run[id, default: Run()].problem = .barred(barred)
     }
 
+    /// The provider said the account's plan does not include `model`.
+    func lacks(_ id: String, _ model: String) {
+        run[id, default: Run()].without.insert(model)
+    }
+
+    /// Nothing said the account's plan does not include `model`.
+    private func has(_ id: String, _ model: String?) -> Bool {
+        model.map { run[id]?.without.contains($0) != true } ?? true
+    }
+
     /// What the provider said about the account when asked.
     func record(_ usage: Usage, for id: String) {
+        // Another plan may include what the last did not.
+        if usage.plan != memory.accounts[id]?.plan { run[id]?.without = [] }
         (memory.accounts[id, default: Known()].plan, memory.accounts[id, default: Known()].scoped) = (usage.plan, usage.scoped)
         run[id, default: Run()].usageAsked = Date()
         record(usage.windows, for: id)
@@ -268,10 +289,11 @@ actor Accounts {
         case reset(Account, Reset)
     }
 
-    /// For these accounts, as each now stands. A reset only where the user said to use resets for them,
-    /// and never while the config cannot be read; its account is paused until the use is over.
+    /// For those of these accounts whose plans include the model, as each now stands. A reset only where the
+    /// user said to use resets for them, and never while the config cannot be read; its account is paused
+    /// until the use is over.
     func back(among pool: [Account], model: String?, now: Date = Date()) -> Back? {
-        let standings = pool.map { standing($0, now: now) }
+        let standings = pool.filter { has($0.id, model) }.map { standing($0, now: now) }
         func account(_ id: String) -> Account? { pool.first { $0.id == id } }
         if standings.contains(where: { $0.spent(for: model).isEmpty }) {
             return memory.router.order(standings, conversation: nil, model: model, now: now).first.flatMap(account).map(Back.open)

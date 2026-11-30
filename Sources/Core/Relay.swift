@@ -251,9 +251,9 @@ public final class Relay: Sendable {
                 let wanted = pin.map { "the \(provider.name) account \($0)" } ?? "a \(provider.name) account"
                 return try await writer.send(403, text: "sluice: profile \(profile) does not have \(wanted), and work is only paid by its own profile's accounts. See: sluice status")
             }
-            var queue = candidates[...], refilled = false
+            var queue = candidates[...], refilled = false, lacking: Set<String> = []
             while let candidate = queue.popFirst() {
-                let isLast = queue.isEmpty
+                var isLast = queue.isEmpty
                 let account: Account
                 do {
                     account = try await accounts.fresh(candidate.id, using: provider)
@@ -291,11 +291,21 @@ public final class Relay: Sendable {
                 }
                 let reading = provider.reading(status: response.statusCode, headers: Dictionary(headers.map { ($0.0.lowercased(), $0.1) }) { $1 })
                 let barred = errorBody.flatMap { provider.barred(status: response.statusCode, body: $0) }
+                let lacks = model != nil && errorBody.map { provider.lacksModel(status: response.statusCode, body: $0) } == true
                 // A 401 says the sign-in is gone, or that the client's request is not fit to sign: another
                 // account is tried, and the account's own usage says which.
-                let refused = reading.refused || barred != nil || response.statusCode == 401
+                let refused = reading.refused || barred != nil || lacks || response.statusCode == 401
                 if let barred { await accounts.bar(account.id, barred) } else { await accounts.answered(account.id, reporting: reading.windows) }
-                log("\(id) \(account.label) \(request.method) \(target.prefix { $0 != "?" }) \(response.statusCode)\(reading.refused ? " spent" : refused ? " refused" : "")")
+                log("\(id) \(account.label) \(request.method) \(target.prefix { $0 != "?" }) \(response.statusCode)\(reading.refused ? " spent" : lacks ? " lacks the model" : refused ? " refused" : "")")
+                // The pool was ordered as though the account had the model. Ordered again without it, an
+                // account passed over as spent is asked too: the client is to hear of that limit, and not
+                // that the model is to be had for payment.
+                if lacks, let model {
+                    await accounts.lacks(account.id, model)
+                    lacking.insert(account.id)
+                    queue = await accounts.order(pool, pinned: pin != nil, conversation: conversation?.id, model: model).filter { !lacking.contains($0.id) }[...]
+                    isLast = queue.isEmpty
+                }
                 // The whole pool is out. An account that is back after all, or that a reset the pool holds
                 // brings back where the user said to use them, is sent the request, once.
                 if refused, isLast, !refilled {
@@ -306,7 +316,7 @@ public final class Relay: Sendable {
                         queue = [back]
                         continue
                     }
-                } else if refused, barred == nil, !reading.windows.contains(where: { $0.used >= 1 }) {
+                } else if refused, barred == nil, !lacks, !reading.windows.contains(where: { $0.used >= 1 }) {
                     // It refused over a limit its answers do not report, such as one model's own, or with a 401:
                     // it is asked how it stands, so that the next such request is not sent to it.
                     Task { await checkUsage(of: account, at: provider) }

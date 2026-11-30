@@ -3,7 +3,8 @@ import os
 import Testing
 @testable import SluiceCore
 
-/// A provider whose upstream is a local server: a `429` is a spent account, and a `403` saying "closed" one that cannot serve.
+/// A provider whose upstream is a local server: a `429` is a spent account, a `403` saying "closed" one that
+/// cannot serve, and a `402` one whose plan lacks the model the `X-Model` header asks for.
 private struct Fake: Provider {
     let id = "fake"
     let upstream: URL
@@ -17,9 +18,13 @@ private struct Fake: Provider {
     func count(_ event: Data, into spend: inout Spend) {}
     func route(_ on: Bool, profiles: [String]) {}
     func isRouted(profiles: [String]) -> Bool { false }
-    /// The week is whole again once the reset "r" has been used.
+    /// The week is whole again once the reset "r" has been used, and an account is on a plan once it "is upgraded".
     func usage(of account: Account) async throws -> Usage {
-        Usage(plan: nil, windows: await used?.accounts.contains("reset r") == true ? [Window(name: "week", used: 0, resetsAt: .distantFuture)] : [])
+        let noted = await used?.accounts ?? []
+        return Usage(
+            plan: noted.contains("\(account.label) is upgraded") ? Plan(name: "Big", multiple: 5, business: false, price: nil) : nil,
+            windows: noted.contains("reset r") ? [Window(name: "week", used: 0, resetsAt: .distantFuture)] : []
+        )
     }
     func clientName(from agent: String) -> String? { agent.hasPrefix("own/") ? agent : nil }
     func resets(of account: Account, as client: String?) async throws -> [Reset]? {
@@ -46,11 +51,12 @@ private struct Fake: Provider {
     func refresh(_ account: Account) async throws -> Account { account }
     func prepare(_ request: inout HTTPRequest, for account: Account) { request.setHeader("X-Account", account.label) }
     func conversation(of request: HTTPRequest) -> (id: String, cacheLifetime: TimeInterval)? { nil }
-    func model(of request: HTTPRequest) -> String? { nil }
+    func model(of request: HTTPRequest) -> String? { request.header("X-Model") }
     func reading(status: Int, headers: [String: String]) -> Reading {
         Reading(windows: status == 429 ? [Window(name: "week", used: 1, resetsAt: .distantFuture)] : [], refused: status == 429)
     }
     func barred(status: Int, body: Data) -> Barred? { status == 403 && body == Data("closed".utf8) ? .denied("closed") : nil }
+    func lacksModel(status: Int, body: Data) -> Bool { status == 402 }
 }
 
 private actor Hits {
@@ -116,6 +122,50 @@ private actor Hits {
         await hits.add("renewed")
         #expect(try await HTTPCall.send("GET", URL(string: "http://127.0.0.1:47633/login/fake")!).status == 200)
         #expect(String(decoding: try await HTTPCall.send("GET", url).body, as: UTF8.self) == "served by x")
+        withExtendedLifetime((provider, server)) {}
+    }
+
+    /// A seat without Fable was asked for it while the seat with it was spent, and its answer reached Claude
+    /// Code, which then offered Fable only for payment until it was restarted.
+    @Test func anAccountWhosePlanLacksAModelIsPassedOverForThatModelAlone() async throws {
+        let hits = Hits()
+        let provider = try Server(port: 47636) { request, writer in
+            let account = request.header("X-Account") ?? "", model = request.header("X-Model") ?? ""
+            await hits.add("\(account) \(model)")
+            if account == "s", model != "small", await !hits.accounts.contains("s is upgraded") { return try await writer.send(402, text: "not in the plan") }
+            if account == "p", await hits.accounts.contains("p is spent") { return try await writer.send(429, text: "spent") }
+            try await writer.send(200, text: "served by \(account)")
+        }
+        try await provider.start()
+        let accounts = ["s", "p"].map { Account(provider: "fake", subject: $0, organization: nil, label: $0, accessToken: "", refreshToken: "", expiresAt: .distantFuture) }
+        let relay = try Relay(providers: [Fake(upstream: URL(string: "http://127.0.0.1:47636")!, used: hits)], storage: Storage(loadAccounts: { accounts }, storeAccounts: { _ in }, config: { Config() }, storeConfig: { _ in }, loadMemory: { Memory() }, storeMemory: { _ in }), port: 47637)
+        let server = try Server(port: 47637) { try await relay.handle($0, $1) }
+        try await server.start()
+
+        func ask(_ model: String) async throws -> String {
+            let answer = try await HTTPCall.send("GET", URL(string: "http://127.0.0.1:47637/fake/v1/thing")!, headers: ["X-Model": model])
+            return "\(answer.status) \(String(decoding: answer.body, as: UTF8.self))"
+        }
+        #expect(try await ask("big") == "200 served by p")
+        // What `s` said is remembered, of that model only.
+        #expect(try await ask("big") == "200 served by p")
+        #expect(try await ask("small") == "200 served by s")
+        #expect(await hits.accounts == ["s big", "p big", "p big", "s small"])
+
+        // With the one account that has the model spent, the client hears of that limit: for a model `s`
+        // is known to lack, and for one it is only now found to.
+        await hits.add("p is spent")
+        #expect(try await ask("big") == "429 spent")
+        #expect(try await ask("huge") == "429 spent")
+        #expect(await hits.accounts.suffix(3) == ["p big", "s huge", "p huge"])
+        // Asked of `s` alone, the client hears its own answer.
+        let pinned = try await HTTPCall.send("GET", URL(string: "http://127.0.0.1:47637/fake/pin/s/v1/thing")!, headers: ["X-Model": "big"])
+        #expect(pinned.status == 402)
+
+        // On another plan it may have the model, so it is asked again.
+        await hits.add("s is upgraded")
+        await relay.checkUsage()
+        #expect(try await ask("big") == "200 served by s")
         withExtendedLifetime((provider, server)) {}
     }
 

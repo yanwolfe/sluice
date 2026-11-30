@@ -8,6 +8,10 @@ Within a profile's pool:
   window is not started early.
 - **A model's own share.** A request for a model that has its own share of the week passes over an
   account that has spent that share; the account still answers for other models.
+- **A model the plan lacks.** An account whose plan does not include the model asked for says so once,
+  and is then passed over for that model until it is signed in again, its plan changes or Sluice
+  restarts; it still answers for other models. Where every account that has the model is spent, the
+  client hears that, and not that the model is to be paid for.
 - **Stay warm.** A conversation stays on the account that last served it for as long as its prompt
   cache lives there (an hour for Claude Code, assumed half an hour for Codex). After that it is
   placed afresh. A cache is one model's own, so each model a conversation asks for, its subagents'

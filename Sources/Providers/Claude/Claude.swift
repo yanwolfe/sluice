@@ -218,6 +218,15 @@ public struct Claude: Provider {
         return .denied("Claude no longer lets it be used: its subscription has lapsed, or its organization does not allow Claude Code")
     }
 
+    /// As answered to a seat asked for a model it has no allowance of (docs/wire.md, "A model the plan does
+    /// not include"). An allowance that is used up comes back, and credits wanted for a long context, which
+    /// Claude Code tells apart by the message, say nothing of the model.
+    public func lacksModel(status: Int, body: Data) -> Bool {
+        let error = body.object?["error"] as? [String: Any], details = error?["details"] as? [String: Any]
+        return status == 429 && details?["error_code"] as? String == "credits_required" && details?["exhausted_included_allowance"] as? Bool == false
+            && (error?["message"] as? String)?.contains("long context") != true
+    }
+
     private struct Grant: Decodable {
         var access_token: String
         var refresh_token: String?

@@ -42,6 +42,9 @@ public protocol Provider: Sendable {
     /// Why an error answer, from any of the provider's addresses, says in so many words that the account
     /// cannot be served at all; nil where it does not.
     func barred(status: Int, body: Data) -> Barred?
+    /// Whether an error answer to a request says the account's plan does not include the model asked for.
+    /// The account still answers for other models, and another account may answer for this one.
+    func lacksModel(status: Int, body: Data) -> Bool
     /// Reads into `spend` what one event of an answer says it cost: the JSON of a stream's event, or of an
     /// answer in one piece. Asked only of events that have a `usage` key.
     func count(_ event: Data, into spend: inout Spend)
