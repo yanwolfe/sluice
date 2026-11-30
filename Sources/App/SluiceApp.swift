@@ -335,7 +335,7 @@ private let program = Bundle.main.executableURL!
             let pools = Dictionary(grouping: accounts.filter { $0.profile == profile && starred.contains($0.provider) }, by: \.provider).sorted { $0.key < $1.key }.map { provider, pool in
                 (provider: provider, text: Share.text(pool.used, left: left))
             }
-            return pools.isEmpty ? nil : (config.profiles[profile]?.color.map { NSColor($0.color) }, pools)
+            return pools.isEmpty ? nil : (color: config.profiles[profile]?.color.map { NSColor($0.color) }, pools: pools)
         }
     }
 
