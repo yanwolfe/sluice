@@ -336,6 +336,12 @@ private actor Hits {
         // Each point rose on four answers of fifty tokens written out, which weigh two apiece.
         let seen = try await accounts.status().first
         #expect(seen?.size == 400 && seen?.spread == 0)
+
+        // Upgraded, its week reads a fifth of what it did; the points of the old one would have it weighed
+        // as the smaller plan, so it is sized by the new plan again.
+        await accounts.record(Usage(plan: Plan(name: "Bigger", multiple: 15, business: false, price: nil), windows: week(2)), for: account.id)
+        let upgraded = try await accounts.status().first
+        #expect(upgraded?.size == 1500 && upgraded?.spread == nil)
     }
 
     @Test func aSignInStartedForAProfileLandsThereAndOneForNoProfileStaysPut() async throws {

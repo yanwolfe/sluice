@@ -217,8 +217,12 @@ actor Accounts {
 
     /// What the provider said about the account when asked.
     func record(_ usage: Usage, for id: String) {
-        // Another plan may include what the last did not.
-        if usage.plan != memory.accounts[id]?.plan { run[id]?.without = [] }
+        if usage.plan != memory.accounts[id]?.plan {
+            // Another plan may include what the last did not, and holds another week: what a point of the
+            // last one cost says nothing of it, so the account is sized by its new plan until it shows otherwise.
+            run[id]?.without = []
+            if memory.accounts[id]?.plan != nil { memory.accounts[id]?.sizing = Sizing() }
+        }
         (memory.accounts[id, default: Known()].plan, memory.accounts[id, default: Known()].scoped) = (usage.plan, usage.scoped)
         run[id, default: Run()].usageAsked = Date()
         record(usage.windows, for: id)
