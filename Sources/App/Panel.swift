@@ -18,6 +18,7 @@ struct Panel: View {
     @State private var frames: [String: CGRect] = [:]
     /// Whether the panel is open: it is the same view when it is not.
     @State private var looked = false
+    @State private var fitted = Fitted()
 
     /// The profile the carried account would land in: the one under the pointer, unless it is its own.
     private var target: String? {
@@ -98,46 +99,58 @@ struct Panel: View {
                 Spacer()
             }
             .padding(.horizontal, 10)
-            if !running.said.isEmpty { Text(running.said).font(.caption).foregroundStyle(.red) }
-            if !running.news.isEmpty { Text(running.news).font(.caption).foregroundStyle(.secondary).onDisappear { running.news = "" } }
-            // The settings say it themselves, where it is turned on.
-            if !running.routed, shown != .settings {
-                HStack {
-                    Text("Your coding agents are not going through Sluice.").font(.callout).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Turn on") { running.route(true) }.controlSize(.small)
-                }
-                .padding(10)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-            }
-            if shown == .use { UsageView(now: now) }
-            if shown == .settings { SettingsView(now: now) }
-            ForEach(shown == .accounts ? sections : [], id: \.name) { section in
-                VStack(alignment: .leading, spacing: 6) {
-                    ProfileCaption(name: section.name, empty: section.pools.isEmpty).padding(.horizontal, 10)
-                    VStack(alignment: .leading, spacing: 10) {
-                        if section.pools.isEmpty { Text("No accounts").font(.callout).foregroundStyle(.secondary) }
-                        ForEach(section.pools) { pool in
-                            PoolView(pool: pool, now: now, carried: carried?.account.id, actions: actions)
+            // What is under the first line scrolls, where it is taller than the screen leaves room for.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !running.said.isEmpty { Text(running.said).font(.caption).foregroundStyle(.red) }
+                    if !running.news.isEmpty { Text(running.news).font(.caption).foregroundStyle(.secondary).onDisappear { running.news = "" } }
+                    // The settings say it themselves, where it is turned on.
+                    if !running.routed, shown != .settings {
+                        HStack {
+                            Text("Your coding agents are not going through Sluice.").font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("Turn on") { running.route(true) }.controlSize(.small)
                         }
+                        .padding(10)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
                     }
-                    // A profile's accounts sit on a card under its name. While an account is carried, the
-                    // profiles it could go to are outlined, and the one under it is filled.
-                    .card(target == section.name ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06))
-                    .moves(.easeOut(duration: 0.12), with: target == section.name)
-                    .outlined(carried.map { $0.account.profile != section.name } ?? false)
+                    if shown == .use { UsageView(now: now) }
+                    if shown == .settings { SettingsView(now: now) }
+                    ForEach(shown == .accounts ? sections : [], id: \.name) { section in
+                        VStack(alignment: .leading, spacing: 6) {
+                            ProfileCaption(name: section.name, empty: section.pools.isEmpty).padding(.horizontal, 10)
+                            VStack(alignment: .leading, spacing: 10) {
+                                if section.pools.isEmpty { Text("No accounts").font(.callout).foregroundStyle(.secondary) }
+                                ForEach(section.pools) { pool in
+                                    PoolView(pool: pool, now: now, carried: carried?.account.id, actions: actions)
+                                }
+                            }
+                            // A profile's accounts sit on a card under its name. While an account is carried, the
+                            // profiles it could go to are outlined, and the one under it is filled.
+                            .card(target == section.name ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06))
+                            .moves(.easeOut(duration: 0.12), with: target == section.name)
+                            .outlined(carried.map { $0.account.profile != section.name } ?? false)
+                        }
+                        .padding(.top, 4)
+                        .framed("profile:\(section.name)")
+                    }
+                    if shown == .accounts {
+                        NewProfile(founder: $founder, carrying: carried != nil, targeted: overNew)
+                            .framed("new")
+                            .padding(.horizontal, 10).padding(.top, 4)
+                    }
                 }
-                .padding(.top, 4)
-                .framed("profile:\(section.name)")
             }
-            if shown == .accounts {
-                NewProfile(founder: $founder, carrying: carried != nil, targeted: overNew)
-                    .framed("new")
-                    .padding(.horizontal, 10).padding(.top, 4)
-            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: fitted.room)
+            .onGeometryChange(for: Double.self) { $0.size.height } action: { fitted.scrolled = $0 }
         }
         .padding(10)
         .frame(width: Self.width)
+        // The panel is as tall as what it shows, and its window is made as tall as the panel.
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { fitted.fit($0) }
+        .background(WindowReader { fitted.window = $0 })
         .contentShape(Rectangle())
         .onTapGesture { armed = nil }
         .environment(\.armed, $armed)
@@ -147,6 +160,8 @@ struct Panel: View {
         .task(id: shown) { if shown == .use { running.loadHistory() } }
         .task { running.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            // Opened, the window is as tall as when it was last shown, which may not be what it shows now.
+            fitted.fit()
             running.refresh()
             looked = true
             if shown == .use { running.loadHistory() }
@@ -215,6 +230,56 @@ private struct Carried {
     var translation: CGSize
     /// In the panel's space.
     var pointer: CGPoint
+}
+
+/// The panel's window, kept as tall as the panel with its top where it is. SwiftUI grows the window with
+/// what the panel shows but leaves it as tall when that shrinks, and the panel then floats in the middle
+/// of it, far under the menu bar.
+@MainActor @Observable private final class Fitted {
+    @ObservationIgnored weak var window: NSWindow? { didSet { fit() } }
+    /// How tall what scrolls may be for the panel to end above the bottom of the screen.
+    private(set) var room = Double.infinity
+    /// How tall what scrolls is now.
+    @ObservationIgnored var scrolled = 0.0
+    @ObservationIgnored private var height = 0.0
+
+    func fit(_ height: Double) {
+        self.height = height
+        fit()
+    }
+
+    func fit() {
+        guard let window, height > 0 else { return }
+        let frame = window.frame
+        // The first line and the margins are as tall whatever scrolls, so the rest of the screen is its room.
+        if scrolled > 0, let screen = window.screen ?? NSScreen.main {
+            let room = frame.maxY - screen.visibleFrame.minY - 8 - (height - scrolled)
+            if abs(room - self.room) > 0.5 { self.room = room }
+        }
+        if abs(frame.height - height) > 0.5 {
+            window.setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height), display: true)
+        }
+    }
+}
+
+/// Hands over the window it is put in.
+private struct WindowReader: NSViewRepresentable {
+    let found: (NSWindow) -> Void
+
+    final class Reader: NSView {
+        var found: (NSWindow) -> Void = { _ in }
+        override func viewDidMoveToWindow() {
+            if let window { found(window) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Reader {
+        let reader = Reader()
+        reader.found = found
+        return reader
+    }
+
+    func updateNSView(_ reader: Reader, context: Context) { reader.found = found }
 }
 
 /// Where views are in the panel, by a key each gives itself.
