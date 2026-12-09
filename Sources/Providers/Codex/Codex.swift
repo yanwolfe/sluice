@@ -108,12 +108,28 @@ public struct Codex: Provider {
 
     public func signIn(code: String, state: String, redirectURI: String, verifier: String) async throws -> Account {
         let grant = try await grant(["grant_type": "authorization_code", "client_id": Self.clientID, "code": code, "code_verifier": verifier, "redirect_uri": redirectURI])
-        guard let refreshToken = grant.refresh_token,
-              let subject = (Self.claims(grant.access_token)?["https://api.openai.com/auth"] as? [String: Any])?["chatgpt_account_id"] as? String,
-              let email = grant.id_token.flatMap(Self.claims)?["email"] as? String,
-              let expiresAt = Self.expiry(grant.access_token)
-        else { throw ProviderError.invalidResponse }
-        return Account(provider: id, subject: subject, organization: nil, label: email, accessToken: grant.access_token, refreshToken: refreshToken, expiresAt: expiresAt)
+        guard let refreshToken = grant.refresh_token, let idToken = grant.id_token, let account = account(access: grant.access_token, refresh: refreshToken, id: idToken) else { throw ProviderError.invalidResponse }
+        return account
+    }
+
+    public func adopt(in profile: String) async throws -> Account? {
+        let file = UserFile(folder(of: profile).appending(path: "auth.json"))
+        // A sign-in by API key holds no tokens and is nobody's subscription.
+        guard let data = try file.read(), try Self.account(inSignIn: data, path: file.path) != nil else { return nil }
+        let tokens = data.object?["tokens"] as? [String: Any]
+        guard let access = tokens?["access_token"] as? String, let refresh = tokens?["refresh_token"] as? String, let idToken = tokens?["id_token"] as? String,
+              let account = account(access: access, refresh: refresh, id: idToken)
+        else { throw UserFileError(path: file.path, reason: "a ChatGPT sign-in without the tokens Codex keeps") }
+        return account
+    }
+
+    /// The account a sign-in's tokens are of, as they say themselves.
+    private func account(access: String, refresh: String, id idToken: String) -> Account? {
+        guard let subject = (Self.claims(access)?["https://api.openai.com/auth"] as? [String: Any])?["chatgpt_account_id"] as? String,
+              let email = Self.claims(idToken)?["email"] as? String,
+              let expiresAt = Self.expiry(access)
+        else { return nil }
+        return Account(provider: id, subject: subject, organization: nil, label: email, accessToken: access, refreshToken: refresh, expiresAt: expiresAt)
     }
 
     public func refresh(_ account: Account) async throws -> Account {

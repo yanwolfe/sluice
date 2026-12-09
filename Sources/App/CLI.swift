@@ -75,6 +75,9 @@ sluice \(Sluice.version)
   sluice status [--json]                         each profile's accounts: plan, usage windows, warm conversations
   sluice login [provider] [--profile <name>]     sign an account in through the browser (default: claude),
                                                  for that profile (default: where it is, or the default profile)
+  sluice adopt [provider] [--profile <name>]     the account the client itself is signed in as in that profile (default:
+                                                 the default one), with the client's own sign-in, for when the account's
+                                                 browser is not at hand
 
   sluice profile list [--json]                   the profiles: who the client is signed in as, and what each claims
   sluice profile add <name>                      a new, empty profile
@@ -132,6 +135,16 @@ func command(_ arguments: [String]) async throws {
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         open.arguments = [url]
         try open.run()
+    case ("adopt", _):
+        let profile = values(of: "--profile", in: arguments).first
+        let id = words.dropFirst().first { $0 != profile } ?? "claude"
+        guard let provider = providers.first(where: { $0.id == id }) else { fail("no provider \(id)") }
+        print(try await adopt(provider: id, profile: profile))
+        FileHandle.standardError.write(Data("""
+            \(provider.client) still holds this sign-in, and a renewal may replace its refresh token, so the two cannot both \
+            keep renewing it. Sign \(provider.client) out of it in that profile now, or in as another account.
+
+            """.utf8))
     case ("status", nil):
         let rows = try await relayAccounts()
         if json { return printJSON(rows) }

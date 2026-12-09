@@ -16,6 +16,12 @@ import Testing
         #expect(Route(target: "/claude/pin/") == nil)
     }
 
+    @Test func adoptNamesAProviderAndMayNameAProfile() {
+        #expect(Route(target: "/adopt/claude?profile=work") == .adopt(provider: "claude", profile: "work"))
+        #expect(Route(target: "/adopt/claude") == .adopt(provider: "claude", profile: nil))
+        #expect(Route(target: "/adopt/") == nil)
+    }
+
     @Test func callbackNeedsBothCodeAndState() {
         #expect(Route(target: "/callback?code=c&state=s") == .callback(code: "c", state: "s"))
         #expect(Route(target: "/callback?code=c") == nil)

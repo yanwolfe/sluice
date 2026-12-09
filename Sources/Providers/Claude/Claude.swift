@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SluiceCore
 
@@ -140,23 +141,71 @@ public struct Claude: Provider {
             "redirect_uri": redirectURI, "code_verifier": verifier,
         ])
         guard let refreshToken = grant.refresh_token else { throw ProviderError.invalidResponse }
-        let (status, body) = try await HTTPCall.send("GET", Self.profile, headers: Self.headers(grant.access_token))
+        return try await account(signedIn: (grant.access_token, refreshToken, Date().addingTimeInterval(grant.expires_in)))
+    }
+
+    public func adopt(in profile: String) async throws -> Account? {
+        let item = Self.credentials(folder: profile == Config.defaultProfile ? nil : folder(of: profile).standardizedFileURL.path)
+        guard let data = try Self.password(of: item) else { return nil }
+        guard let kept = try? JSONDecoder().decode(Kept.self, from: data).claudeAiOauth else {
+            throw UserFileError(path: "Keychain item \(item)", reason: "not the sign-in Claude Code keeps")
+        }
+        var tokens = (access: kept.accessToken, refresh: kept.refreshToken, expiresAt: Date(timeIntervalSince1970: kept.expiresAt / 1000))
+        // The account is asked for with the access token, which must still be good.
+        if tokens.expiresAt < Date().addingTimeInterval(300) { tokens = try await renew(tokens.refresh) }
+        return try await account(signedIn: tokens)
+    }
+
+    /// The account a sign-in's tokens are of, as its profile says.
+    private func account(signedIn tokens: (access: String, refresh: String, expiresAt: Date)) async throws -> Account {
+        let (status, body) = try await HTTPCall.send("GET", Self.profile, headers: Self.headers(tokens.access))
         guard status == 200 else { throw ProviderError.refused(status: status, code: nil) }
         guard let profile = try? JSONDecoder().decode(Profile.self, from: body) else { throw ProviderError.invalidResponse }
         return Account(
             provider: id, subject: profile.account.uuid, organization: profile.organization?.uuid, label: profile.account.email,
-            accessToken: grant.access_token, refreshToken: refreshToken, expiresAt: Date().addingTimeInterval(grant.expires_in)
+            accessToken: tokens.access, refreshToken: tokens.refresh, expiresAt: tokens.expiresAt
         )
     }
 
     public func refresh(_ account: Account) async throws -> Account {
-        let grant = try await grant(["grant_type": "refresh_token", "refresh_token": account.refreshToken, "client_id": Self.clientID, "scope": Self.scopes])
         var renewed = account
-        renewed.accessToken = grant.access_token
-        // A renewal that sends no new refresh token leaves the old one valid.
-        renewed.refreshToken = grant.refresh_token ?? account.refreshToken
-        renewed.expiresAt = Date().addingTimeInterval(grant.expires_in)
+        (renewed.accessToken, renewed.refreshToken, renewed.expiresAt) = try await renew(account.refreshToken)
         return renewed
+    }
+
+    private func renew(_ refreshToken: String) async throws -> (access: String, refresh: String, expiresAt: Date) {
+        let grant = try await grant(["grant_type": "refresh_token", "refresh_token": refreshToken, "client_id": Self.clientID, "scope": Self.scopes])
+        // A renewal that sends no new refresh token leaves the old one valid.
+        return (grant.access_token, grant.refresh_token ?? refreshToken, Date().addingTimeInterval(grant.expires_in))
+    }
+
+    /// The Keychain item Claude Code keeps its sign-in in: one for its usual folder, and for another one
+    /// named by the first eight hex digits of the SHA-256 of the folder's path (docs/wire.md).
+    static func credentials(folder: String?) -> String {
+        "Claude Code-credentials" + (folder.map { "-" + SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined().prefix(8) } ?? "")
+    }
+
+    /// What the item holds. `expiresAt` is in milliseconds since 1970.
+    struct Kept: Decodable {
+        struct OAuth: Decodable { var accessToken: String; var refreshToken: String; var expiresAt: Double }
+        var claudeAiOauth: OAuth
+    }
+
+    /// A Keychain password, read through `security`: Claude Code writes its items with that tool, so they
+    /// let it read them without asking, where Sluice itself would be asked. Nil when there is no such item.
+    private static func password(of item: String) throws -> Data? {
+        let security = Process(), out = Pipe()
+        security.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        security.arguments = ["find-generic-password", "-s", item, "-w"]
+        security.standardOutput = out
+        security.standardError = FileHandle.nullDevice
+        try security.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        security.waitUntilExit()
+        // 44 is errSecItemNotFound, as `security` exits with it.
+        if security.terminationStatus == 44 { return nil }
+        guard security.terminationStatus == 0 else { throw UserFileError(path: "Keychain item \(item)", reason: "could not be read (security exited \(security.terminationStatus))") }
+        return data
     }
 
     public func prepare(_ request: inout HTTPRequest, for account: Account) {

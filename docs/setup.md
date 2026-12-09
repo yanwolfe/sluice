@@ -34,6 +34,7 @@ clients go back to their providers, and work still opens in its own profile.
 ```sh
 sluice login                  # sign a Claude account in through the browser; repeat per account
 sluice login codex            # the same for a ChatGPT account
+sluice adopt --profile work   # the account Claude Code is signed in as there, with its sign-in
 sluice status                 # each profile's accounts, their windows, and warm conversations
 ```
 
@@ -41,6 +42,11 @@ Claude Code keeps its own sign-in, one per profile: run `claude auth login` in a
 profile. Sluice replaces its credential and account id on each relayed request with those of the
 account it picked, so that sign-in decides only what Claude Code does outside the relay: connectors,
 the browser, published pages, and what `/usage` shows. Codex needs no login of its own.
+
+An account whose browser is not at hand, as a teammate's signed in to Claude Code by pasting their
+code, is adopted from the client: `sluice adopt [codex] [--profile <name>]` takes the account the client
+is signed in as in that profile, with the client's own sign-in. Then sign the client in there as another
+account, or out: a renewal may replace the refresh token, so the two cannot both keep renewing it.
 
 Anything that runs Claude Code underneath is relayed the same way: `claude -p` and the Agent SDK
 included. A client that calls Anthropic's API itself is not; see [docs/wire.md](wire.md).

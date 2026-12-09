@@ -27,6 +27,10 @@ public protocol Provider: Sendable {
     var redirect: URL? { get }
     func authorizeURL(redirectURI: String, state: String, challenge: String) -> URL
     func signIn(code: String, state: String, redirectURI: String, verifier: String) async throws -> Account
+    /// The account the client is signed in as in `profile`, with the client's own sign-in: for an account
+    /// whose browser is not at hand. Nil when the client is signed in there as no account. The client keeps
+    /// its copy, and a renewal may replace the refresh token, so the two cannot both keep renewing it.
+    func adopt(in profile: String) async throws -> Account?
     /// The account with renewed tokens.
     func refresh(_ account: Account) async throws -> Account
     /// Makes a client's request the account's own: its credential, and any identity the body carries.

@@ -56,6 +56,11 @@ private func relay(_ method: String, _ path: String) async throws -> Data {
     return answer.body
 }
 
+/// Takes the account a provider's client is signed in as in a profile, or in the default one, and says whose it is.
+public func adopt(provider: String, profile: String?) async throws -> String {
+    String(decoding: try await relay("POST", "/adopt/\(provider)" + (profile.map { "?profile=\($0)" } ?? "")), as: UTF8.self)
+}
+
 /// Where a browser signs an account in, for a profile or for none.
 public func signInAddress(provider: String, profile: String?) -> String {
     "\(Sluice.address)/login/\(provider)" + (profile.map { "?profile=\($0)" } ?? "")

@@ -185,7 +185,8 @@ keys"), codex-cli 0.160.0. The same entry also works as `-c` overrides placed la
 **Its own sign-in and folder (checked 2026-11-13).** `CODEX_HOME` names the folder that holds its
 config, sessions, memories and sign-in; in a new one `codex login status` says "Not logged in". A
 ChatGPT sign-in kept in a file is `auth.json` there, and its `tokens.id_token` carries the `email`
-claim; a sign-in by API key has no tokens. Each folder it was asked to trust has a table of its own
+claim; a sign-in by API key has no tokens. Beside it are `tokens.access_token` and `tokens.refresh_token`,
+the same as Sluice's own sign-in gets (checked 2026-12-09). Each folder it was asked to trust has a table of its own
 in `config.toml`, `[projects."<absolute path>"]`.
 
 **Sign-in.** The Codex CLI's OAuth client (`app_EMoamEEZ73f0CkXaXp7hrann`) redirects only to
@@ -276,6 +277,13 @@ Projects, voice, `/usage`. Claude Code 2.1.323:
   `CLAUDE_CONFIG_DIR` names another. Each write replaces the file whole, so a read never sees half of one.
 - The folders it has worked in are the keys of `projects` in the same file, each an absolute path
   (checked 2026-11-13).
+- Its sign-in is a Keychain password (checked 2026-12-09, Claude Code 2.1.340): service
+  `Claude Code-credentials` for the usual folder, and `Claude Code-credentials-<hex>` for another, where
+  `<hex>` is the first eight hex digits of the SHA-256 of the `CLAUDE_CONFIG_DIR` path. The password is
+  JSON, `claudeAiOauth` holding `accessToken`, `refreshToken` and `expiresAt` in milliseconds. Claude Code
+  writes it with `security`, so `security find-generic-password -s <service> -w` reads it without asking.
+  Its processes renew it under a shared lock, reading the item again first. It has no call that revokes a
+  sign-in (no revoke endpoint in it), so signing in again only replaces the item.
 
 ## GitHub's account search (checked 2026-11-13)
 

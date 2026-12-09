@@ -269,6 +269,14 @@ import Testing
         #expect(throws: UserFileError.self) { try Claude.account(inState: Data(#"{"oauthAccount":{"#.utf8), path: "") }
     }
 
+    @Test func claudeCodesKeychainItemIsNamedForItsFolderAndHoldsTokensWithAnExpiryInMilliseconds() throws {
+        #expect(Claude.credentials(folder: nil) == "Claude Code-credentials")
+        // The suffix is `printf %s /Users/ada/.claude-work | shasum -a 256`, cut to eight digits.
+        #expect(Claude.credentials(folder: "/Users/ada/.claude-work") == "Claude Code-credentials-6a5b8464")
+        let kept = try JSONDecoder().decode(Claude.Kept.self, from: Data(#"{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":1796300000000,"scopes":["user:inference"],"subscriptionType":"team"},"mcpOAuth":{}}"#.utf8))
+        #expect(kept.claudeAiOauth.refreshToken == "r" && kept.claudeAiOauth.expiresAt == 1_796_300_000_000)
+    }
+
     @Test func codexsOwnSignInIsTheEmailInItsTokenAndAnAPIKeyIsNobody() throws {
         let claims = Data(#"{"email":"me@home.example"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "")
         #expect(try Codex.account(inSignIn: Data(#"{"auth_mode":"chatgpt","tokens":{"id_token":"h.\#(claims).s"}}"#.utf8), path: "") == "me@home.example")
