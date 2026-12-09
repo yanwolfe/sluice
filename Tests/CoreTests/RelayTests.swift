@@ -2,6 +2,7 @@ import Foundation
 import os
 import Testing
 @testable import SluiceCore
+import SluiceProviders
 
 /// A provider whose upstream is a local server: a `429` is a spent account, a `403` saying "closed" one that
 /// cannot serve, and a `402` one whose plan lacks the model the `X-Model` header asks for.
@@ -9,6 +10,7 @@ private struct Fake: Provider {
     let id = "fake"
     let upstream: URL
     let redirect: URL? = nil
+    var remoteRedirect: URL? = nil
     let client = "fake"
     let name = "Fake"
     var formula: Formula? = nil
@@ -42,16 +44,12 @@ private struct Fake: Provider {
     func authorizeURL(redirectURI: String, state: String, challenge: String) -> URL {
         signsInAs == nil ? upstream : URL(string: "\(redirectURI)?code=c&state=\(state)")!
     }
-    /// With a name, the sign-in page is the relay's own callback and the sign-in is that account's.
+    /// With a name, the sign-in page sends the browser straight back with a code, and the sign-in is that
+    /// account's; its access token is the address the code was exchanged with.
     var signsInAs: String?
     func signIn(code: String, state: String, redirectURI: String, verifier: String) async throws -> Account {
         guard let signsInAs else { throw Barred.signedOut }
-        return Account(provider: id, subject: signsInAs, organization: nil, label: signsInAs, accessToken: "", refreshToken: "", expiresAt: .distantFuture)
-    }
-    /// With a name, the client is signed in as that account in every profile.
-    var clientSignedInAs: String?
-    func adopt(in profile: String) async throws -> Account? {
-        clientSignedInAs.map { Account(provider: id, subject: $0, organization: nil, label: $0, accessToken: "", refreshToken: "", expiresAt: .distantFuture) }
+        return Account(provider: id, subject: signsInAs, organization: nil, label: signsInAs, accessToken: redirectURI, refreshToken: "", expiresAt: .distantFuture)
     }
     func refresh(_ account: Account) async throws -> Account { account }
     func prepare(_ request: inout HTTPRequest, for account: Account) { request.setHeader("X-Account", account.label) }
@@ -369,29 +367,27 @@ private actor Hits {
         withExtendedLifetime(server) {}
     }
 
-    @Test func theSignInAClientHoldsIsAdoptedIntoTheProfileItIsIn() async throws {
+    @Test func aSignInInSomeoneElsesBrowserIsFinishedWithWhatItShowedAndExchangedWhereItWasSent() async throws {
         let work = try JSONDecoder().decode(Config.self, from: Data(#"{"profiles":{"work":{}}}"#.utf8))
         let stored = OSAllocatedUnfairLock(initialState: (accounts: [Account](), config: work))
         let storage = Storage(
             loadAccounts: { stored.withLock { $0.accounts } }, storeAccounts: { next in stored.withLock { $0.accounts = next } },
             config: { stored.withLock { $0.config } }, storeConfig: { next in stored.withLock { $0.config = next } }, loadMemory: { Memory() }, storeMemory: { _ in }
         )
-        let upstream = URL(string: "http://127.0.0.1:1")!
-        let relay = try Relay(providers: [Fake(upstream: upstream, clientSignedInAs: "w")], storage: storage, port: 47641)
+        let page = URL(string: "https://fake.example/code")!
+        let relay = try Relay(providers: [Fake(upstream: URL(string: "http://127.0.0.1:1")!, remoteRedirect: page, signsInAs: "w")], storage: storage, port: 47641)
         let server = try Server(port: 47641) { try await relay.handle($0, $1) }
         try await server.start()
-        let signedOut = try Relay(providers: [Fake(upstream: upstream)], storage: storage, port: 47642)
-        let signedOutServer = try Server(port: 47642) { try await signedOut.handle($0, $1) }
-        try await signedOutServer.start()
 
-        // A link in a page the browser opens cannot take a sign-in.
-        #expect(try await HTTPCall.send("GET", URL(string: "http://localhost:47641/adopt/fake?profile=work")!).status == 405)
-        #expect(try await HTTPCall.send("POST", URL(string: "http://localhost:47641/adopt/fake?profile=nowhere")!).status == 404)
-        #expect(try await HTTPCall.send("POST", URL(string: "http://localhost:47642/adopt/fake?profile=work")!).status == 404)
-        #expect(try await relay.status().isEmpty)
-        #expect(try await HTTPCall.send("POST", URL(string: "http://localhost:47641/adopt/fake?profile=work")!).status == 200)
+        // The address to send is said, not gone to; their browser lands on the provider's page.
+        let asked = try await HTTPCall.send("GET", URL(string: "http://localhost:47641/login/fake?remote=1&profile=work")!)
+        let sent = String(decoding: asked.body, as: UTF8.self)
+        #expect(asked.status == 200 && sent.hasPrefix(page.absoluteString))
+        let (code, state) = try #require(signInCode(sent))
+        #expect(try await HTTPCall.send("GET", URL(string: "http://localhost:47641/callback?code=\(code)&state=\(state)")!).status == 200)
         #expect(try await relay.status().map(\.profile) == ["work"])
-        withExtendedLifetime((server, signedOutServer)) {}
+        #expect(stored.withLock { $0.accounts.map(\.accessToken) } == [page.absoluteString])
+        withExtendedLifetime(server) {}
     }
 
     @Test func aPinDoesNotReachIntoAnotherProfile() async throws {

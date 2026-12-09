@@ -56,9 +56,31 @@ private func relay(_ method: String, _ path: String) async throws -> Data {
     return answer.body
 }
 
-/// Takes the account a provider's client is signed in as in a profile, or in the default one, and says whose it is.
-public func adopt(provider: String, profile: String?) async throws -> String {
-    String(decoding: try await relay("POST", "/adopt/\(provider)" + (profile.map { "?profile=\($0)" } ?? "")), as: UTF8.self)
+/// Where someone else's browser signs an account in, for a profile or for none.
+public func remoteSignInAddress(provider: String, profile: String?) async throws -> String {
+    String(decoding: try await relay("GET", "/login/\(provider)?remote=1" + (profile.map { "&profile=\($0)" } ?? "")), as: UTF8.self)
+}
+
+/// Finishes a sign-in made in someone else's browser, with what it showed, and says whose account it is.
+public func finishSignIn(pasted: String) async throws -> String {
+    guard let (code, state) = signInCode(pasted) else {
+        throw CommandError(description: "that is neither a code nor the address of a page a sign-in was sent to")
+    }
+    let encoded = { (value: String) in value.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~")))! }
+    return String(decoding: try await relay("GET", "/callback?code=\(encoded(code))&state=\(encoded(state))"), as: UTF8.self)
+}
+
+/// The code and state of a sign-in, from what the browser it was made in showed: the provider's page's
+/// `<code>#<state>`, or the address it was sent to, which carries them as `code` and `state`.
+public func signInCode(_ pasted: String) -> (code: String, state: String)? {
+    let text = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let items = URLComponents(string: text)?.queryItems {
+        guard let code = items.first(where: { $0.name == "code" })?.value, let state = items.first(where: { $0.name == "state" })?.value else { return nil }
+        return (code, state)
+    }
+    let parts = text.split(separator: "#", omittingEmptySubsequences: false)
+    guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+    return (String(parts[0]), String(parts[1]))
 }
 
 /// Where a browser signs an account in, for a profile or for none.

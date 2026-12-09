@@ -89,6 +89,10 @@ captured, and assumed: `claude_pro` (OpenUsage's reading, 35e88e9) and `claude_e
 other organization types, and that a basic tier names no multiple. Prices are those of
 claude.com/pricing on 2026-11-13, where a seat with five times the usage is a Premium one.
 
+**Signing in in someone else's browser (read in Claude Code 2.1.340's program, 2026-12-09).** Its
+paste-a-code sign-in sends the browser to `https://platform.claude.com/oauth/code/callback` with the same
+OAuth client Sluice signs in with, and that page shows what to paste back, `<code>#<state>`.
+
 **Cache.** Claude Code marks its system blocks `cache_control: {type: ephemeral, ttl: 1h}`. The
 first SSE event, `message_start`, carries `usage.cache_read_input_tokens` and
 `usage.cache_creation_input_tokens` (split under `usage.cache_creation` into `ephemeral_5m_input_tokens`
@@ -185,14 +189,14 @@ keys"), codex-cli 0.160.0. The same entry also works as `-c` overrides placed la
 **Its own sign-in and folder (checked 2026-11-13).** `CODEX_HOME` names the folder that holds its
 config, sessions, memories and sign-in; in a new one `codex login status` says "Not logged in". A
 ChatGPT sign-in kept in a file is `auth.json` there, and its `tokens.id_token` carries the `email`
-claim; a sign-in by API key has no tokens. Beside it are `tokens.access_token` and `tokens.refresh_token`,
-the same as Sluice's own sign-in gets (checked 2026-12-09). Each folder it was asked to trust has a table of its own
+claim; a sign-in by API key has no tokens. Each folder it was asked to trust has a table of its own
 in `config.toml`, `[projects."<absolute path>"]`.
 
 **Sign-in.** The Codex CLI's OAuth client (`app_EMoamEEZ73f0CkXaXp7hrann`) redirects only to
 `http://localhost:1455/auth/callback`. The token endpoint takes form posts; the access token is a
 JWT whose `exp` is its expiry and whose `https://api.openai.com/auth` claim holds
-`chatgpt_account_id`; the email is in the id token.
+`chatgpt_account_id`; the email is in the id token. A browser on another machine cannot open that address, but shows
+it, with the `code` and `state` in its query.
 
 **Conversation identity.** `session-id` and `thread-id` headers, and `prompt_cache_key` in the body.
 
@@ -277,13 +281,6 @@ Projects, voice, `/usage`. Claude Code 2.1.323:
   `CLAUDE_CONFIG_DIR` names another. Each write replaces the file whole, so a read never sees half of one.
 - The folders it has worked in are the keys of `projects` in the same file, each an absolute path
   (checked 2026-11-13).
-- Its sign-in is a Keychain password (checked 2026-12-09, Claude Code 2.1.340): service
-  `Claude Code-credentials` for the usual folder, and `Claude Code-credentials-<hex>` for another, where
-  `<hex>` is the first eight hex digits of the SHA-256 of the `CLAUDE_CONFIG_DIR` path. The password is
-  JSON, `claudeAiOauth` holding `accessToken`, `refreshToken` and `expiresAt` in milliseconds. Claude Code
-  writes it with `security`, so `security find-generic-password -s <service> -w` reads it without asking.
-  Its processes renew it under a shared lock, reading the item again first. It has no call that revokes a
-  sign-in (no revoke endpoint in it), so signing in again only replaces the item.
 
 ## GitHub's account search (checked 2026-11-13)
 

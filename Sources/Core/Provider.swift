@@ -25,12 +25,12 @@ public protocol Provider: Sendable {
     /// Where the provider's sign-in must land when its OAuth client is registered to one fixed address;
     /// nil when any local address will do. Sluice listens there for the length of a sign-in.
     var redirect: URL? { get }
+    /// Where a sign-in made in someone else's browser is sent back to: a page of the provider's that shows
+    /// what to send back. Nil when it has none: then it is sent to `redirect` or a local address, which that
+    /// browser cannot open but whose address it shows.
+    var remoteRedirect: URL? { get }
     func authorizeURL(redirectURI: String, state: String, challenge: String) -> URL
     func signIn(code: String, state: String, redirectURI: String, verifier: String) async throws -> Account
-    /// The account the client is signed in as in `profile`, with the client's own sign-in: for an account
-    /// whose browser is not at hand. Nil when the client is signed in there as no account. The client keeps
-    /// its copy, and a renewal may replace the refresh token, so the two cannot both keep renewing it.
-    func adopt(in profile: String) async throws -> Account?
     /// The account with renewed tokens.
     func refresh(_ account: Account) async throws -> Account
     /// Makes a client's request the account's own: its credential, and any identity the body carries.

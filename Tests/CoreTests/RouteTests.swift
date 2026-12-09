@@ -16,10 +16,17 @@ import Testing
         #expect(Route(target: "/claude/pin/") == nil)
     }
 
-    @Test func adoptNamesAProviderAndMayNameAProfile() {
-        #expect(Route(target: "/adopt/claude?profile=work") == .adopt(provider: "claude", profile: "work"))
-        #expect(Route(target: "/adopt/claude") == .adopt(provider: "claude", profile: nil))
-        #expect(Route(target: "/adopt/") == nil)
+    @Test func aSignInIsRemoteOnlyWhenTheAddressSaysSo() {
+        #expect(Route(target: "/login/claude?profile=work&remote=1") == .login(provider: "claude", profile: "work", remote: true))
+        #expect(Route(target: "/login/claude") == .login(provider: "claude", profile: nil, remote: false))
+    }
+
+    @Test func whatASignInsBrowserShowedGivesItsCodeAndState() {
+        // Claude's page shows `<code>#<state>`; a browser sent to an address it cannot open shows the address.
+        #expect(signInCode(" abc-12_x#5E1C0A4B-0000 \n").map { [$0.code, $0.state] } == ["abc-12_x", "5E1C0A4B-0000"])
+        #expect(signInCode("http://localhost:1455/auth/callback?code=ac_9&scope=openid&state=S1").map { [$0.code, $0.state] } == ["ac_9", "S1"])
+        #expect(signInCode("http://localhost:1455/auth/callback?error=access_denied&state=S1") == nil)
+        #expect(signInCode("abc") == nil)
     }
 
     @Test func callbackNeedsBothCodeAndState() {
