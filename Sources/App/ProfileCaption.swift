@@ -24,6 +24,8 @@ struct ProfileCaption: View {
     @State private var open = false
     /// Whether a repository owner is being typed for it.
     @State private var owning = false
+    /// The provider an account is being signed in to by a link sent to its owner, for it.
+    @State private var inviting: String?
     /// Whether the name is being typed. Kept apart from the text: a field that is going away writes its
     /// text once more, and that must not open it again.
     @State private var editing = false
@@ -98,7 +100,10 @@ struct ProfileCaption: View {
                 Spacer()
                 Menu {
                     ForEach(running.titles.sorted { $0.key < $1.key }, id: \.key) { provider, title in
-                        Button { running.signIn(provider: provider, profile: name) } label: {
+                        Menu {
+                            Button { running.signIn(provider: provider, profile: name) } label: { Label("Sign in here", systemImage: "safari") }
+                            Button { inviting = provider } label: { Label("Send a sign-in link…", systemImage: "link") }
+                        } label: {
                             Label { Text("Add a \(title) account") } icon: { providerMark(provider).map(Image.init(nsImage:)) }
                         }
                     }
@@ -126,6 +131,7 @@ struct ProfileCaption: View {
                 .moves(.snappy(duration: 0.18), with: armed.wrappedValue == removal)
             }
             if owning { OwnerField(profile: name) { owning = false } }
+            if let inviting { TeammateSignIn(provider: inviting, profile: name) { self.inviting = nil }.id(inviting) }
             if open, !claims.isEmpty {
                 Flow { ForEach(claims, id: \.self) { claim in ClaimChip(claim: claim) { running.unclaim(claim, from: name) } } }.font(.caption2)
             }

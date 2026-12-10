@@ -43,10 +43,11 @@ profile. Sluice replaces its credential and account id on each relayed request w
 account it picked, so that sign-in decides only what Claude Code does outside the relay: connectors,
 the browser, published pages, and what `/usage` shows. Codex needs no login of its own.
 
-An account whose browser is not at hand, as a teammate's, is signed in remotely: `sluice login --remote
-[--profile <name>]` says an address to send them. Signed in, their browser shows a code, or for ChatGPT a
-page that does not open; they send back the code or that page's address, and `sluice login --code '<it>'`
-finishes. The sign-in is Sluice's own, like any other.
+An account whose browser is not at hand, as a teammate's, is signed in by a link sent to its owner: a
+profile's + in the panel offers one for each kind of account, as does `sluice login --remote [--profile
+<name>]`. Signed in, their browser shows a code, or for ChatGPT a page that does not open; they send back
+the code or that page's address, pasted in the panel or finished with `sluice login --code '<it>'`. The
+sign-in is Sluice's own, like any other.
 
 Anything that runs Claude Code underneath is relayed the same way: `claude -p` and the Agent SDK
 included. A client that calls Anthropic's API itself is not; see [docs/wire.md](wire.md).

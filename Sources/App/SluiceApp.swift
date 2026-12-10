@@ -192,6 +192,12 @@ private let program = Bundle.main.executableURL!
         NSWorkspace.shared.open(URL(string: signInAddress(provider: provider, profile: profile))!)
     }
 
+    /// Finishes a sign-in made in a teammate's browser with what it showed, and shows its account at once.
+    func finishRemoteSignIn(_ pasted: String) async throws {
+        _ = try await finishSignIn(pasted: pasted)
+        if let told = try? await sluice?.relay.status() { accounts = told }
+    }
+
     /// Changes the profiles, and shows the change at once. A refused one is said until the next that holds.
     private func change(_ edit: (inout Config) throws -> Void) {
         attempt {
