@@ -4,7 +4,7 @@ import SwiftUI
 /// An account signed in from a teammate's browser, for a profile: the address to send them, copied by a
 /// click, and where what their browser showed is pasted once they send it back. It stays while the panel
 /// is shut, as their answer may take a while.
-struct TeammateSignIn: View {
+struct SignInLink: View {
     let provider: String
     let profile: String
     let leave: () -> Void

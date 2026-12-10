@@ -192,7 +192,7 @@ private let program = Bundle.main.executableURL!
         NSWorkspace.shared.open(URL(string: signInAddress(provider: provider, profile: profile))!)
     }
 
-    /// Finishes a sign-in made in a teammate's browser with what it showed, and shows its account at once.
+    /// Finishes a sign-in by link with what its browser showed, and shows its account at once.
     func finishRemoteSignIn(_ pasted: String) async throws {
         _ = try await finishSignIn(pasted: pasted)
         if let told = try? await sluice?.relay.status() { accounts = told }

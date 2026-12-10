@@ -131,7 +131,7 @@ struct ProfileCaption: View {
                 .moves(.snappy(duration: 0.18), with: armed.wrappedValue == removal)
             }
             if owning { OwnerField(profile: name) { owning = false } }
-            if let inviting { TeammateSignIn(provider: inviting, profile: name) { self.inviting = nil }.id(inviting) }
+            if let inviting { SignInLink(provider: inviting, profile: name) { self.inviting = nil }.id(inviting) }
             if open, !claims.isEmpty {
                 Flow { ForEach(claims, id: \.self) { claim in ClaimChip(claim: claim) { running.unclaim(claim, from: name) } } }.font(.caption2)
             }

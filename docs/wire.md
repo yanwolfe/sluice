@@ -89,9 +89,11 @@ captured, and assumed: `claude_pro` (OpenUsage's reading, 35e88e9) and `claude_e
 other organization types, and that a basic tier names no multiple. Prices are those of
 claude.com/pricing on 2026-11-13, where a seat with five times the usage is a Premium one.
 
-**Signing in in someone else's browser (read in Claude Code 2.1.340's program, 2026-12-09).** Its
-paste-a-code sign-in sends the browser to `https://platform.claude.com/oauth/code/callback` with the same
-OAuth client Sluice signs in with, and that page shows what to paste back, `<code>#<state>`.
+**Signing in in someone else's browser (Claude Code 2.1.340's program, read 2026-12-09; the page's own
+script, read 2026-12-10).** Claude Code's paste-a-code sign-in sends the browser to
+`https://platform.claude.com/oauth/code/callback` with the same OAuth client Sluice signs in with. That
+page shows `<code>#<state>`, made from its query when the code is letters, digits, `_` and `-` and the
+state those and `.~+/=`; otherwise it says the sign-in did not complete.
 
 **Cache.** Claude Code marks its system blocks `cache_control: {type: ephemeral, ttl: 1h}`. The
 first SSE event, `message_start`, carries `usage.cache_read_input_tokens` and
