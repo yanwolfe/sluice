@@ -41,17 +41,22 @@ private struct Fake: Provider {
         if reset.id == "barred" { throw ResetRefused("barred") }
         if reset.id == "garbled" { throw ProviderError.invalidResponse }
     }
-    func authorizeURL(redirectURI: String, state: String, challenge: String) -> URL {
-        signsInAs == nil ? upstream : URL(string: "\(redirectURI)?code=c&state=\(state)")!
+    func authorizeURL(redirectURI: String, state: String, challenge: String, hint: String?) -> URL {
+        signsInAs == nil ? upstream : URL(string: "\(redirectURI)?code=\(hint ?? "c")&state=\(state)")!
     }
     /// With a name, the sign-in page sends the browser straight back with a code, and the sign-in is that
-    /// account's; its access token is the address the code was exchanged with.
+    /// account's, whatever the page was told; its access token is the address the code was exchanged
+    /// with, and its refresh token the code, which is the hint the page was given, or "c".
     var signsInAs: String?
     func signIn(code: String, state: String, redirectURI: String, verifier: String) async throws -> Account {
         guard let signsInAs else { throw Barred.signedOut }
-        return Account(provider: id, subject: signsInAs, organization: nil, label: signsInAs, accessToken: redirectURI, refreshToken: "", expiresAt: .distantFuture)
+        return Account(provider: id, subject: signsInAs, organization: nil, label: signsInAs, accessToken: redirectURI, refreshToken: code, expiresAt: .distantFuture)
     }
-    func refresh(_ account: Account) async throws -> Account { account }
+    /// A sign-in whose refresh token is "revoked" is gone for good.
+    func refresh(_ account: Account) async throws -> Account {
+        if account.refreshToken == "revoked" { throw ProviderError.refused(status: 400, code: "invalid_grant") }
+        return account
+    }
     func prepare(_ request: inout HTTPRequest, for account: Account) { request.setHeader("X-Account", account.label) }
     func conversation(of request: HTTPRequest) -> (id: String, cacheLifetime: TimeInterval)? { nil }
     func model(of request: HTTPRequest) -> String? { request.header("X-Model") }
@@ -394,6 +399,32 @@ private actor Hits {
         #expect(try await HTTPCall.send("GET", URL(string: "http://localhost:47641/callback?code=\(code)&state=\(state)")!).status == 200)
         #expect(try await relay.status().map(\.profile) == ["work"])
         #expect(stored.withLock { $0.accounts.map(\.accessToken) } == [page.absoluteString])
+        withExtendedLifetime(server) {}
+    }
+
+    /// An account whose sign-in is gone is signed in again as itself: its provider's page is told whom to
+    /// sign in, and a sign-in that comes back as anyone else changes nothing.
+    @Test func anAccountIsSignedInAgainAsItselfAndNoOther() async throws {
+        let gone = Account(provider: "fake", subject: "x", organization: nil, label: "x", accessToken: "", refreshToken: "revoked", expiresAt: .distantPast)
+        let stored = OSAllocatedUnfairLock(initialState: [gone])
+        let storage = Storage(loadAccounts: { stored.withLock { $0 } }, storeAccounts: { next in stored.withLock { $0 = next } }, config: { Config() }, storeConfig: { _ in }, loadMemory: { Memory() }, storeMemory: { _ in })
+        let relay = try Relay(providers: [Fake(upstream: URL(string: "http://127.0.0.1:1")!, signsInAs: "w")], storage: storage, port: 47642)
+        let server = try Server(port: 47642) { try await relay.handle($0, $1) }
+        try await server.start()
+        func login(_ query: String) async throws -> Int { try await HTTPCall.send("GET", URL(string: "http://localhost:47642/login/fake\(query)")!).status }
+
+        // Its renewal is refused for good, so it is signed out.
+        _ = try await HTTPCall.send("POST", URL(string: "http://localhost:47642/fake/v1/messages")!)
+        #expect(try await relay.status().map(\.signedOut) == [true])
+        #expect(try await login("?account=nobody") == 404)
+        // The browser was signed in as w: nothing is stored, and x is still signed out.
+        #expect(try await login("?account=x") == 409)
+        #expect(stored.withLock { $0 } == [gone])
+        #expect(try await relay.status().map(\.signedOut) == [true])
+        // Signing an account in anew, the page is told no one; signing it in again, it is told whom.
+        #expect(try await login("") == 200)
+        #expect(try await login("?account=w") == 200)
+        #expect(stored.withLock { $0.map(\.refreshToken) } == ["revoked", "w"])
         withExtendedLifetime(server) {}
     }
 

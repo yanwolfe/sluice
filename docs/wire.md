@@ -95,6 +95,14 @@ script, read 2026-12-10).** Claude Code's paste-a-code sign-in sends the browser
 page shows `<code>#<state>`, made from its query when the code is letters, digits, `_` and `-` and the
 state those and `.~+/=`; otherwise it says the sign-in did not complete.
 
+**Signing an account in again (Claude Code 2.1.345, its sign-in address captured 2026-12-11).**
+`claude auth login --email <address>` "fills in the email address on the login page" by adding
+`login_hint=<address>` to the authorize address; nothing else in it changes. Sluice adds the same when it
+signs an account in again. Whether the page lets a browser already signed in as another account through
+as that one was not tried, so the account that comes back is checked. An account whose renewal was
+refused with `400 invalid_grant` (seen 2026-12-11, a Team seat) stays refused until signed in again.
+Codex's own login takes no such hint, so a ChatGPT sign-in is not given one.
+
 **Cache.** Claude Code marks its system blocks `cache_control: {type: ephemeral, ttl: 1h}`. The
 first SSE event, `message_start`, carries `usage.cache_read_input_tokens` and
 `usage.cache_creation_input_tokens` (split under `usage.cache_creation` into `ephemeral_5m_input_tokens`

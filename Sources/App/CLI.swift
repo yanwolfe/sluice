@@ -78,6 +78,8 @@ sluice \(Sluice.version)
   sluice login [provider] --remote [--profile <name>]
                                                  the same in someone else's browser: says the address to send them
   sluice login --code <code>                     finishes it with what their browser showed, sent back
+  sluice login <provider> --account <account> [--remote]
+                                                 sign that account in again, as itself and no other
 
   sluice profile list [--json]                   the profiles: who the client is signed in as, and what each claims
   sluice profile add <name>                      a new, empty profile
@@ -130,17 +132,21 @@ func command(_ arguments: [String]) async throws {
         withExtendedLifetime(server) {}
     case ("login", _):
         if let pasted = values(of: "--code", in: arguments).first { return print(try await finishSignIn(pasted: pasted)) }
-        let profile = values(of: "--profile", in: arguments).first
-        let provider = words.dropFirst().first { $0 != profile } ?? "claude"
+        let profile = values(of: "--profile", in: arguments).first, account = values(of: "--account", in: arguments).first
+        let provider = words.dropFirst().first { $0 != profile && $0 != account } ?? "claude"
+        if let account {
+            let known = try await relayAccounts().filter { $0.provider == provider }.map(\.label)
+            guard known.contains(account) else { fail("no \(provider) account \(account); there is: \(known.sorted().joined(separator: ", "))") }
+        }
         if arguments.contains("--remote") {
-            print(try await remoteSignInAddress(provider: provider, profile: profile))
+            print(try await remoteSignInAddress(provider: provider, profile: profile, account: account))
             return FileHandle.standardError.write(Data("""
                 Send that to whoever the account is. Once they have signed in, their browser shows a code, or a page that \
                 does not open: they send back the code, or that page's address, and you run: sluice login --code '<it>'
 
                 """.utf8))
         }
-        let url = signInAddress(provider: provider, profile: profile)
+        let url = signInAddress(provider: provider, profile: profile, account: account)
         print("Opening \(url)")
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -158,7 +164,8 @@ func command(_ arguments: [String]) async throws {
                 let plan = row.plan.map { ($0.business ? "business " : "") + $0.tier }
                 // Said only once the week has shown it: how well its provider's formula holds on this account.
                 let size = row.spread.map { "1% of its week is \(Int(row.size).formatted(.number.notation(.compactName))) weighed tokens ±\(Int(($0 * 100).rounded()))%" }
-                print("  " + [row.provider, row.label, plan, row.paused ? "paused" : nil, row.problem ?? (windows.isEmpty ? "no usage reported" : windows.joined(separator: ", ")), size, "\(row.warmConversations) warm"].compactMap { $0 }.joined(separator: "  "))
+                let problem = row.problem.map { $0 + (row.signedOut ? ". Sign it in again: sluice login \(row.provider) --account \(row.label)" : "") }
+                print("  " + [row.provider, row.label, plan, row.paused ? "paused" : nil, problem ?? (windows.isEmpty ? "no usage reported" : windows.joined(separator: ", ")), size, "\(row.warmConversations) warm"].compactMap { $0 }.joined(separator: "  "))
             }
         }
         if rows.isEmpty { print("No accounts. Run: sluice login") }

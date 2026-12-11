@@ -1,12 +1,13 @@
 import SluiceProviders
 import SwiftUI
 
-/// An account signed in from a teammate's browser, for a profile: the address to send them, copied by a
-/// click, and where what their browser showed is pasted once they send it back. It stays while the panel
-/// is shut, as their answer may take a while.
+/// An account signed in from a teammate's browser, for a profile, or one of theirs signed in again: the
+/// address to send them, copied by a click, and where what their browser showed is pasted once they send
+/// it back. It stays while the panel is shut, as their answer may take a while.
 struct SignInLink: View {
     let provider: String
-    let profile: String
+    let profile: String?
+    let account: String?
     let leave: () -> Void
     @Environment(Running.self) private var running
     @State private var link: String?
@@ -38,7 +39,8 @@ struct SignInLink: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 if let mark = providerMark(provider) { Image(nsImage: mark).resizable().frame(width: 11, height: 11).foregroundStyle(.secondary) }
-                Text("\(running.titles[provider] ?? provider) sign-in link").font(.caption.weight(.semibold))
+                Text(account.map { "Sign-in link for \($0)" } ?? "\(running.titles[provider] ?? provider) sign-in link").font(.caption.weight(.semibold))
+                    .lineLimit(1).truncationMode(.middle)
             }
             if let link {
                 HStack(spacing: 6) {
@@ -73,7 +75,7 @@ struct SignInLink: View {
         .task {
             guard link == nil else { return }
             problem = ""
-            do { link = try await remoteSignInAddress(provider: provider, profile: profile) } catch let error where !Task.isCancelled { problem = "\(error)" } catch {}
+            do { link = try await remoteSignInAddress(provider: provider, profile: profile, account: account) } catch let error where !Task.isCancelled { problem = "\(error)" } catch {}
         }
         .onChange(of: pasted) { problem = "" }
     }

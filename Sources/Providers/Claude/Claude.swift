@@ -123,12 +123,14 @@ public struct Claude: Provider {
         return (all, env ?? [:])
     }
 
-    public func authorizeURL(redirectURI: String, state: String, challenge: String) -> URL {
+    public func authorizeURL(redirectURI: String, state: String, challenge: String, hint: String?) -> URL {
         var components = URLComponents(url: Self.authorize, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             "code": "true", "client_id": Self.clientID, "response_type": "code", "redirect_uri": redirectURI,
             "scope": Self.scopes, "code_challenge": challenge, "code_challenge_method": "S256", "state": state,
         ].map(URLQueryItem.init)
+        // The page fills the address in, as it does for `claude auth login --email`.
+        if let hint { components.queryItems?.append(URLQueryItem(name: "login_hint", value: hint)) }
         return components.url!
     }
 

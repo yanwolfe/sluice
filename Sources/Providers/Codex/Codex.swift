@@ -98,7 +98,8 @@ public struct Codex: Provider {
         return ([choice] + lines + [""] + entry(address)).joined(separator: "\n") + "\n"
     }
 
-    public func authorizeURL(redirectURI: String, state: String, challenge: String) -> URL {
+    /// Its page is not known to take a hint of whom to sign in.
+    public func authorizeURL(redirectURI: String, state: String, challenge: String, hint: String?) -> URL {
         var components = URLComponents(url: Self.authorize, resolvingAgainstBaseURL: false)!
         components.queryItems = [
             "response_type": "code", "client_id": Self.clientID, "redirect_uri": redirectURI,

@@ -120,6 +120,8 @@ struct AccountRow: View {
 
     /// Open, the row lists every limit the account has and the resets it holds.
     @State private var opened = false
+    /// Signing it in again by a link sent to whoever it is.
+    @State private var linking = false
 
     /// The resets it holds. Those that differ only in name are one, which uses the first of them.
     private var holds: [(reset: Reset, count: Int)] {
@@ -236,6 +238,19 @@ struct AccountRow: View {
             .moves(.snappy(duration: 0.18), with: removing)
             if let problem = account.problem {
                 Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                if account.signedOut, actions != nil {
+                    if linking {
+                        SignInLink(provider: account.provider, profile: nil, account: account.label) { linking = false }
+                    } else {
+                        HStack(spacing: 12) {
+                            Button("Sign in again") { running.signIn(provider: account.provider, profile: nil, account: account.label) }
+                                .help("Opens its sign-in in this Mac's browser. A sign-in as anyone else changes nothing. Its profile, usage and resets stay")
+                            Button("Send a sign-in link…") { linking = true }
+                                .help("For an account that is someone else's: a link they sign in with, then send back what their browser shows")
+                        }
+                        .font(.caption).buttonStyle(.link)
+                    }
+                }
             } else if shown.isEmpty {
                 Text("unused").font(.caption).foregroundStyle(.tertiary).help("Nothing was used in its current windows, or its provider has not said")
             } else {

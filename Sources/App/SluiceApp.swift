@@ -187,9 +187,9 @@ private let program = Bundle.main.executableURL!
         }
     }
 
-    func signIn(provider: String, profile: String) {
-        // A provider's id and a profile's name are plain characters.
-        NSWorkspace.shared.open(URL(string: signInAddress(provider: provider, profile: profile))!)
+    /// Signs an account in for `profile` in this Mac's browser, or signs `account` in again where it is.
+    func signIn(provider: String, profile: String?, account: String?) {
+        NSWorkspace.shared.open(URL(string: signInAddress(provider: provider, profile: profile, account: account))!)
     }
 
     /// Finishes a sign-in by link with what its browser showed, and shows its account at once.

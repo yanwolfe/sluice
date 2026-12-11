@@ -56,9 +56,9 @@ private func relay(_ method: String, _ path: String) async throws -> Data {
     return answer.body
 }
 
-/// Where someone else's browser signs an account in, for a profile or for none.
-public func remoteSignInAddress(provider: String, profile: String?) async throws -> String {
-    String(decoding: try await relay("GET", "/login/\(provider)?remote=1" + (profile.map { "&profile=\($0)" } ?? "")), as: UTF8.self)
+/// Where someone else's browser signs an account in, for a profile or for none, or signs `account` in again.
+public func remoteSignInAddress(provider: String, profile: String?, account: String?) async throws -> String {
+    String(decoding: try await relay("GET", "/login/\(provider)" + signInQuery(remote: true, profile: profile, account: account)), as: UTF8.self)
 }
 
 /// Finishes a sign-in made in someone else's browser, with what it showed, and says whose account it is.
@@ -66,8 +66,7 @@ public func finishSignIn(pasted: String) async throws -> String {
     guard let (code, state) = signInCode(pasted) else {
         throw CommandError(description: "that is neither a code nor the address of a page a sign-in was sent to")
     }
-    let encoded = { (value: String) in value.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~")))! }
-    return String(decoding: try await relay("GET", "/callback?code=\(encoded(code))&state=\(encoded(state))"), as: UTF8.self)
+    return String(decoding: try await relay("GET", "/callback?code=\(queryValue(code))&state=\(queryValue(state))"), as: UTF8.self)
 }
 
 /// The code and state of a sign-in, from what the browser it was made in showed: the provider's page's
@@ -83,9 +82,18 @@ public func signInCode(_ pasted: String) -> (code: String, state: String)? {
     return (String(parts[0]), String(parts[1]))
 }
 
-/// Where a browser signs an account in, for a profile or for none.
-public func signInAddress(provider: String, profile: String?) -> String {
-    "\(Sluice.address)/login/\(provider)" + (profile.map { "?profile=\($0)" } ?? "")
+/// Where a browser signs an account in, for a profile or for none, or signs `account` in again.
+public func signInAddress(provider: String, profile: String?, account: String?) -> String {
+    "\(Sluice.address)/login/\(provider)" + signInQuery(remote: false, profile: profile, account: account)
+}
+
+private func signInQuery(remote: Bool, profile: String?, account: String?) -> String {
+    let items = [remote ? "remote=1" : nil, profile.map { "profile=\(queryValue($0))" }, account.map { "account=\(queryValue($0))" }].compactMap { $0 }
+    return items.isEmpty ? "" : "?" + items.joined(separator: "&")
+}
+
+private func queryValue(_ value: String) -> String {
+    value.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~")))!
 }
 
 public func relayAccounts() async throws -> [AccountStatus] {

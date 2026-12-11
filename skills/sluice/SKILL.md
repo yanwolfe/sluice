@@ -17,7 +17,7 @@ at once, without a restart.
 ## Read
 
 ```sh
-sluice status --json         # every account: provider, label, profile, plan, windows, scoped, resets, size, paused, problem
+sluice status --json         # every account: provider, label, profile, plan, windows, scoped, resets, size, paused, problem, signedOut
 sluice profile list --json   # every profile: name, label, color, starred, signedIn, accounts, folders, owners
 ```
 
@@ -32,7 +32,8 @@ sluice profile list --json   # every profile: name, label, color, starred, signe
 - `plan.multiple` is the plan's published usage relative to the provider's basic plan, `plan.price`
   its list price in dollars a month, `plan.business` whether it is a seat in an organization.
 - `paused` accounts serve no work and have none of their resets used until resumed; their usage is
-  still read. `problem` is set when an account cannot serve, and says why.
+  still read. `problem` is set when an account cannot serve, and says why; with `signedOut`, its sign-in
+  is gone and only `sluice login <provider> --account <label>` mends it, which needs a browser.
 - `signedIn` names, by client, the account that client is itself signed in as in the profile. What the
   client does outside the relay (connectors, the browser, published pages) is that account's; the
   profile's `accounts` only share their usage. A client that is signed out there is left out.

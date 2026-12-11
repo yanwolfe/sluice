@@ -49,6 +49,11 @@ profile's + in the panel offers one for each kind of account, as does `sluice lo
 the code or that page's address, pasted in the panel or finished with `sluice login --code '<it>'`. The
 sign-in is Sluice's own, like any other.
 
+An account whose sign-in is gone says so in red, and is signed in again from its row in the panel, here or
+by a link, or with `sluice login <provider> --account <account> [--remote]`. It is signed in again as
+itself: the browser is told whom to sign in, and one that signs in anyone else changes nothing. It keeps
+its profile, its usage and its resets.
+
 Anything that runs Claude Code underneath is relayed the same way: `claude -p` and the Agent SDK
 included. A client that calls Anthropic's API itself is not; see [docs/wire.md](wire.md).
 

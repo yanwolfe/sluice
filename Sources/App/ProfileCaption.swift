@@ -101,7 +101,7 @@ struct ProfileCaption: View {
                 Menu {
                     ForEach(running.titles.sorted { $0.key < $1.key }, id: \.key) { provider, title in
                         Menu {
-                            Button { running.signIn(provider: provider, profile: name) } label: { Label("Sign in here", systemImage: "safari") }
+                            Button { running.signIn(provider: provider, profile: name, account: nil) } label: { Label("Sign in here", systemImage: "safari") }
                             Button { inviting = provider } label: { Label("Send a sign-in link…", systemImage: "link") }
                         } label: {
                             Label { Text("Add a \(title) account") } icon: { providerMark(provider).map(Image.init(nsImage:)) }
@@ -131,7 +131,7 @@ struct ProfileCaption: View {
                 .moves(.snappy(duration: 0.18), with: armed.wrappedValue == removal)
             }
             if owning { OwnerField(profile: name) { owning = false } }
-            if let inviting { SignInLink(provider: inviting, profile: name) { self.inviting = nil }.id(inviting) }
+            if let inviting { SignInLink(provider: inviting, profile: name, account: nil) { self.inviting = nil }.id(inviting) }
             if open, !claims.isEmpty {
                 Flow { ForEach(claims, id: \.self) { claim in ClaimChip(claim: claim) { running.unclaim(claim, from: name) } } }.font(.caption2)
             }

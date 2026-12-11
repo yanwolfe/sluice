@@ -17,8 +17,9 @@ import Testing
     }
 
     @Test func aSignInIsRemoteOnlyWhenTheAddressSaysSo() {
-        #expect(Route(target: "/login/claude?profile=work&remote=1") == .login(provider: "claude", profile: "work", remote: true))
-        #expect(Route(target: "/login/claude") == .login(provider: "claude", profile: nil, remote: false))
+        #expect(Route(target: "/login/claude?profile=work&remote=1") == .login(provider: "claude", profile: "work", remote: true, account: nil))
+        #expect(Route(target: "/login/claude") == .login(provider: "claude", profile: nil, remote: false, account: nil))
+        #expect(Route(target: "/login/claude?account=me%2Bwork%40example.com") == .login(provider: "claude", profile: nil, remote: false, account: "me+work@example.com"))
     }
 
     @Test func whatASignInsBrowserShowedGivesItsCodeAndState() {

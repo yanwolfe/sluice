@@ -29,7 +29,9 @@ public protocol Provider: Sendable {
     /// what to send back. Nil when it has none: then it is sent to `redirect` or a local address, which that
     /// browser cannot open but whose address it shows.
     var remoteRedirect: URL? { get }
-    func authorizeURL(redirectURI: String, state: String, challenge: String) -> URL
+    /// The provider's sign-in page. `hint` is the address of the account to be signed in, when it is one
+    /// signed in again; a page that is not known to take one is not told it.
+    func authorizeURL(redirectURI: String, state: String, challenge: String, hint: String?) -> URL
     func signIn(code: String, state: String, redirectURI: String, verifier: String) async throws -> Account
     /// The account with renewed tokens.
     func refresh(_ account: Account) async throws -> Account

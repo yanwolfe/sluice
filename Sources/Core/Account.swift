@@ -73,6 +73,8 @@ public struct AccountStatus: Codable, Sendable {
     public var streaming: Int
     /// Why it cannot serve, in the provider's or Sluice's words; nil when nothing is known to be wrong.
     public var problem: String?
+    /// Its sign-in is gone, and only signing it in again mends it.
+    public var signedOut = false
     /// How much its week holds beside the other accounts of its pool. Where its provider's meter has a
     /// formula, the weighed tokens in a point of the week: as seen, or as its plan is taken to give until
     /// enough was seen. Otherwise its plan's multiple.
@@ -121,11 +123,21 @@ actor Accounts {
         /// Its sign-in could not be renewed, which is tried again at its next request.
         case unrenewed(any Error)
 
-        func words(provider: String) -> String {
+        var words: String {
             switch self {
-            case .barred(.signedOut): "Signed out. Run: sluice login \(provider)"
+            case .barred(.signedOut): "Signed out"
             case .barred(.denied(let why)): why
             case .unrenewed(let error): "Could not renew its sign-in: \(error)"
+            }
+        }
+
+        /// Whether only signing it in again mends it: its provider said its sign-in is gone, or refused to
+        /// renew it for good (OAuth's `invalid_grant`), rather than failing to answer.
+        var signedOut: Bool {
+            switch self {
+            case .barred(.signedOut): true
+            case .unrenewed(ProviderError.refused(_, "invalid_grant")): true
+            default: false
             }
         }
     }
@@ -156,7 +168,7 @@ actor Accounts {
             return AccountStatus(
                 provider: $0.provider, label: $0.label, profile: config.profile(ofAccount: $0.label), plan: plan,
                 windows: live.windows, scoped: live.scoped, resets: live.resets,
-                warmConversations: memory.router.warmConversations(on: $0.id, now: now), lastAnswered: run[$0.id]?.answered, streaming: run[$0.id]?.streaming ?? 0, problem: run[$0.id]?.problem?.words(provider: $0.provider),
+                warmConversations: memory.router.warmConversations(on: $0.id, now: now), lastAnswered: run[$0.id]?.answered, streaming: run[$0.id]?.streaming ?? 0, problem: run[$0.id]?.problem?.words, signedOut: run[$0.id]?.problem?.signedOut ?? false,
                 size: fit?.sizes[$0.id] ?? formulas[$0.provider]?.size(of: plan) ?? Double(plan?.multiple ?? 1), paused: config.paused($0.provider, $0.label), spread: fit?.spreads[$0.id]
             )
         }

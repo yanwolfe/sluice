@@ -3,11 +3,12 @@ import Foundation
 import os
 
 /// A local address, read as a route. The grammar:
-/// `/login/<provider>[?profile=<name>][&remote=1]`, `/callback?code=…&state=…`, `/status`, `/accounts/<provider>/<account>[?reset=<id>]`, and
+/// `/login/<provider>[?profile=<name>][&remote=1][&account=<account>]`, `/callback?code=…&state=…`, `/status`, `/accounts/<provider>/<account>[?reset=<id>]`, and
 /// `/<provider>[/pin/<account>]/<the provider's own path and query>`. The caller's folder decides the
 /// profile (see `Config.profile`); a pin names one account of that profile's pool.
 enum Route: Equatable {
-    case login(provider: String, profile: String?, remote: Bool)
+    /// With `account`, that account is signed in again, and no other.
+    case login(provider: String, profile: String?, remote: Bool, account: String?)
     case callback(code: String, state: String)
     case status
     case account(provider: String, label: String)
@@ -39,7 +40,7 @@ enum Route: Equatable {
             rest = rest.dropFirst()
             let provider = String(segment())
             guard !provider.isEmpty, rest.isEmpty else { return nil }
-            self = .login(provider: provider, profile: Self.query("profile", in: target), remote: Self.query("remote", in: target) == "1")
+            self = .login(provider: provider, profile: Self.query("profile", in: target), remote: Self.query("remote", in: target) == "1", account: Self.query("account", in: target))
         default:
             var pin: String?
             if rest.hasPrefix("/pin/") {
@@ -202,13 +203,15 @@ public final class Relay: Sendable {
             } catch {
                 try await writer.send(500, text: "sluice: \(error)")
             }
-        case .login(let id, let profile, let remote):
+        case .login(let id, let profile, let remote, let label):
             guard let provider = providers[id] else { return try await writer.send(404, text: "sluice: no provider \(id)") }
             do {
                 if let profile, try !storage.config().names.contains(profile) { return try await writer.send(404, text: "sluice: no profile named \(profile)") }
             } catch {
                 return try await writer.send(500, text: "sluice: \(error)")
             }
+            let again = await accounts.all.first { $0.provider == id && $0.label == label }
+            if let label, again == nil { return try await writer.send(404, text: "sluice: no \(id) account \(label)") }
             let redirect = (remote ? provider.remoteRedirect ?? provider.redirect : provider.redirect)?.absoluteString ?? redirectURI
             if !remote, let port = provider.redirect?.port {
                 do {
@@ -225,8 +228,8 @@ public final class Relay: Sendable {
                     return try await writer.send(500, text: "sluice: \(id) signs in on port \(port), which is in use: \(error.localizedDescription)")
                 }
             }
-            let (state, challenge) = await signIns.begin(provider: id, profile: profile, redirect: redirect)
-            let page = provider.authorizeURL(redirectURI: redirect, state: state, challenge: challenge)
+            let (state, challenge) = await signIns.begin(provider: id, profile: profile, redirect: redirect, again: again.map { ($0.id, $0.label) })
+            let page = provider.authorizeURL(redirectURI: redirect, state: state, challenge: challenge, hint: again?.label)
             // Opened in someone else's browser, the sign-in comes back pasted (`sluice login --code`), so
             // nothing listens for it and the address is said rather than gone to.
             if remote { try await writer.send(200, text: page.absoluteString) } else { try await writer.redirect(to: page) }
@@ -375,6 +378,11 @@ public final class Relay: Sendable {
         }
         do {
             let account = try await provider.signIn(code: code, state: state, redirectURI: pending.redirect, verifier: pending.verifier)
+            // The browser may have been signed in as someone else already, and taken for them.
+            if let again = pending.again, account.id != again.id {
+                let who = account.label == again.label ? "\(account.label) of another organization" : account.label
+                return try await writer.send(409, text: "sluice: this was to sign \(again.label) in again, and the browser signed in \(who), so nothing was changed. Sign in as \(again.label), in a private window if that browser is signed in as someone else, and try again.")
+            }
             try await accounts.signedIn(account)
             if let profile = pending.profile { try storage.change { try $0.move(account: account.label, to: profile) } }
             try await writer.send(200, text: "Signed in to \(provider.name) as \(account.label)\(pending.profile.map { ", for profile \($0)" } ?? "").\(inBrowser ? " You can close this tab." : "")")
@@ -386,7 +394,18 @@ public final class Relay: Sendable {
 
 /// Sign-ins in flight: the PKCE verifier each browser round trip must come back to.
 actor SignIns {
-    private var pending: [String: (provider: String, profile: String?, redirect: String, verifier: String)] = [:]
+    private var pending: [String: Pending] = [:]
+
+    struct Pending {
+        let provider: String
+        /// Where the account is to land; nil leaves it where it is, or in the default when new.
+        let profile: String?
+        /// Where the sign-in was sent back to, which the code is exchanged with.
+        let redirect: String
+        let verifier: String
+        /// The account it signs in again, and no other.
+        let again: (id: String, label: String)?
+    }
     /// Listeners on providers' fixed redirect ports, by port, open while a sign-in there is in flight.
     private var listeners: [Int: Server] = [:]
 
@@ -398,16 +417,14 @@ actor SignIns {
         listeners.removeValue(forKey: port)?.stop()
     }
 
-    /// `profile` is where the account is to land; nil leaves it where it is, or in the default when new.
-    /// `redirect` is where the sign-in was sent back to, which the code is exchanged with.
-    func begin(provider: String, profile: String?, redirect: String) -> (state: String, challenge: String) {
+    func begin(provider: String, profile: String?, redirect: String, again: (id: String, label: String)?) -> (state: String, challenge: String) {
         let verifier = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }).base64URL
         let state = UUID().uuidString
-        pending[state] = (provider, profile, redirect, verifier)
+        pending[state] = Pending(provider: provider, profile: profile, redirect: redirect, verifier: verifier, again: again)
         return (state, Data(SHA256.hash(data: Data(verifier.utf8))).base64URL)
     }
 
-    func finish(state: String) -> (provider: String, profile: String?, redirect: String, verifier: String)? {
+    func finish(state: String) -> Pending? {
         pending.removeValue(forKey: state)
     }
 }
