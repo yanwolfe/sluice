@@ -290,6 +290,9 @@ private actor Hits {
         // The file as 1.2.1 wrote it, holding conversations by name alone: what it knew by account is still read.
         let held = try JSONDecoder().decode(Memory.self, from: Data(#"{"accounts":{"fake/a":{"windows":[],"scoped":[],"resets":[],"sizing":{"weighed":0,"answers":0,"rises":[]}}},"router":{"holds":{"talk":{"account":"fake/a","warmUntil":9000000000}}},"clients":{}}"#.utf8))
         #expect(held.accounts.keys.sorted() == ["fake/a"])
+        // The file as 1.2.5 wrote it, its rises weighed by a table of models: they are seen again, and the rest is read.
+        let weighed = try JSONDecoder().decode(Memory.self, from: Data(#"{"accounts":{"fake/a":{"plan":{"name":"Big","multiple":20,"business":false,"price":200},"windows":[],"scoped":[],"resets":[],"sizing":{"weighed":5,"answers":2,"rises":[2400000,2500000]}}},"router":{"holds":[]},"clients":{}}"#.utf8))
+        #expect(weighed.accounts["fake/a"]?.plan?.multiple == 20 && weighed.accounts["fake/a"]?.sizing == Sizing())
         // The file as 0.11.0 wrote it: what it knew by account is relearned.
         let older = try JSONDecoder().decode(Memory.self, from: Data(#"{"usage":{"fake/a":[]},"plans":{},"router":{"holds":{}}}"#.utf8))
         #expect(older.accounts.isEmpty)
@@ -319,32 +322,36 @@ private actor Hits {
     }
 
     /// A pool weighs its accounts by size, so one sized wrongly misstates how much of the pool is left.
-    @Test func anAccountIsSizedByItsPlanUntilItsWeekHasShownWhatAPointOfItCosts() async throws {
-        let account = Account(provider: "fake", subject: "a", organization: nil, label: "a", accessToken: "", refreshToken: "", expiresAt: .distantFuture)
+    @Test func accountsAreSizedByTheirPlansUntilTheirWeeksHaveShownWhatAPointOfEachCosts() async throws {
+        let stored = ["a", "b"].map { Account(provider: "fake", subject: $0, organization: nil, label: $0, accessToken: "", refreshToken: "", expiresAt: .distantFuture) }
         let accounts = try Accounts(
-            storage: Storage(loadAccounts: { [account] }, storeAccounts: { _ in }, config: { Config() }, storeConfig: { _ in }, loadMemory: { Memory() }, storeMemory: { _ in }),
-            formulas: ["fake": Formula(output: 2, cacheWrite: 1, cacheRead: 0, models: [:], basic: 100, sizes: [:])]
+            storage: Storage(loadAccounts: { stored }, storeAccounts: { _ in }, config: { Config() }, storeConfig: { _ in }, loadMemory: { Memory() }, storeMemory: { _ in }),
+            formulas: ["fake": Formula(output: 2, cacheWrite: 1, cacheRead: 0, basic: 100, sizes: [:])]
         )
         func week(_ points: Int) -> [Window] { [Window(name: "7d", used: Double(points) / 100, resetsAt: Date(timeIntervalSinceReferenceDate: 9_000_000_000))] }
-        await accounts.record(Usage(plan: Plan(name: "Big", multiple: 3, business: false, price: nil), windows: week(0)), for: account.id)
+        func near(_ sizes: [Double], _ expected: [Double]) -> Bool { zip(sizes, expected).allSatisfy { abs($0 - $1) < 0.001 } }
+        for account in stored { await accounts.record(Usage(plan: Plan(name: "Big", multiple: 3, business: false, price: nil), windows: week(0)), for: account.id) }
         // Three of the basic plan's hundred.
-        #expect(try await accounts.status().first?.size == 300)
+        #expect(try await accounts.status().map(\.size) == [300, 300])
 
         var spend = Spend()
+        spend.model = "m"
         spend.output = 50
         for point in 1...10 {
-            for _ in 0..<4 { await accounts.spent(spend, by: account.id, for: "default", folder: nil, conversation: nil, since: Date()) }
-            await accounts.answered(account.id, reporting: week(point))
+            for _ in 0..<4 { await accounts.spent(spend, by: stored[0].id, for: "default", folder: nil, conversation: nil, since: Date()) }
+            for _ in 0..<8 { await accounts.spent(spend, by: stored[1].id, for: "default", folder: nil, conversation: nil, since: Date()) }
+            for account in stored { await accounts.answered(account.id, reporting: week(point)) }
         }
-        // Each point rose on four answers of fifty tokens written out, which weigh two apiece.
-        let seen = try await accounts.status().first
-        #expect(seen?.size == 400 && seen?.spread == 0)
+        // A point of a's week rose on four answers of fifty tokens written out, which weigh two apiece, and of
+        // b's on eight: b holds twice what a does, and on one plan the two are, in the middle, as big as it.
+        let seen = try await accounts.status()
+        #expect(near(seen.map(\.size), [200, 400]) && seen.map(\.spread) == [0, 0])
 
-        // Upgraded, its week reads a fifth of what it did; the points of the old one would have it weighed
-        // as the smaller plan, so it is sized by the new plan again.
-        await accounts.record(Usage(plan: Plan(name: "Bigger", multiple: 15, business: false, price: nil), windows: week(2)), for: account.id)
-        let upgraded = try await accounts.status().first
-        #expect(upgraded?.size == 1500 && upgraded?.spread == nil)
+        // Upgraded, a's week reads a fifth of what it did; the points of the old one would have it weighed
+        // as the smaller plan, so it is sized by the new plan again, and b, sized alone, is as big as its plan.
+        await accounts.record(Usage(plan: Plan(name: "Bigger", multiple: 15, business: false, price: nil), windows: week(2)), for: stored[0].id)
+        let upgraded = try await accounts.status()
+        #expect(near(upgraded.map(\.size), [1500, 300]) && upgraded.map(\.spread) == [nil, 0])
     }
 
     @Test func aSignInStartedForAProfileLandsThereAndOneForNoProfileStaysPut() async throws {

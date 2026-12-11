@@ -145,10 +145,16 @@ with Opus as 1 and Fable as 3.3. List prices (Fable twice Opus, a cache read at 
 two to three times as much, and tokens written out alone by more. Under it a point of the seat's week
 holds 2.40M weighed tokens and of the twenty's 4.83M: twice the seat, not the four times the
 multiples say. The seat's five hours hold a sixth of its week. Not measured, and assumed in the code
-until they are: Sonnet and Haiku (taken at their list price beside Opus's), a token read new (few are
-sent), a cache write kept an hour (weighed as any other), and the plans of other multiples (taken in
-line with the seat). Seen once and not relied on: Fable's own limit is about half the week and its use
-counts in both, and a reset of it gave back 27 points of the week with the 53 of its own.
+until they are: a token read new (few are sent), a cache write kept an hour (weighed as any other), and
+the plans of other multiples (taken in line with the seat). Seen once and not relied on: Fable's own
+limit is about half the week and its use counts in both, and a reset of it gave back 27 points of the
+week with the 53 of its own.
+
+**What a model weighs (fitted 2026-12-10 and 11).** Since 1.2.6 the app learns it (docs/routing.md).
+Fitted on four weeks of six accounts' histories: beside Opus 5.5, Fable 5.2 weighs 3.2 and Mythos 5.2
+3.0 to 3.2, on the five hours and the week alike, and Mythos 5.2 counts nothing in Fable's own limit.
+Weighed as Opus, Mythos left the three seats it ran on looking a tenth to two fifths smaller than the
+seat that did not run it, and their sizes varying up to nearly four times as much.
 
 **How far `claude -p` bends (probed 2026-11-13, all served from the plan through Sluice).** Its
 `system` always opens with two blocks Claude Code writes itself: a billing header

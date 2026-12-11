@@ -78,7 +78,7 @@ public struct AccountStatus: Codable, Sendable {
     /// enough was seen. Otherwise its plan's multiple.
     public var size: Double
     /// How far the size seen varies from one rise of the week to the next, as a share of it; nil until
-    /// one is seen. Wide for long, the provider counts otherwise than the formula weighs.
+    /// one is seen. Wide for long, the provider counts otherwise than the formula and the weights learned say.
     public var spread: Double?
 }
 
@@ -141,13 +141,21 @@ actor Accounts {
 
     func status() throws -> [AccountStatus] {
         let config = try storage.config(), now = Date()
+        // A provider's accounts are sized together, as what its models weigh is learned from all of them.
+        let fits = Dictionary(uniqueKeysWithValues: formulas.map { provider, formula in
+            let own = accounts.filter { $0.provider == provider }
+            return (provider, Fit(
+                rises: Dictionary(uniqueKeysWithValues: own.map { ($0.id, memory.accounts[$0.id]?.sizing.rises ?? []) }),
+                plans: Dictionary(uniqueKeysWithValues: own.map { ($0.id, formula.size(of: memory.accounts[$0.id]?.plan)) })
+            ))
+        })
         return accounts.map {
-            let live = live($0.id, now: now), plan = memory.accounts[$0.id]?.plan, sizing = memory.accounts[$0.id]?.sizing
+            let live = live($0.id, now: now), plan = memory.accounts[$0.id]?.plan, fit = fits[$0.provider]
             return AccountStatus(
                 provider: $0.provider, label: $0.label, profile: config.profile(ofAccount: $0.label), plan: plan,
                 windows: live.windows, scoped: live.scoped, resets: live.resets,
                 warmConversations: memory.router.warmConversations(on: $0.id, now: now), lastAnswered: run[$0.id]?.answered, streaming: run[$0.id]?.streaming ?? 0, problem: run[$0.id]?.problem?.words(provider: $0.provider),
-                size: sizing?.size ?? formulas[$0.provider]?.size(of: plan) ?? Double(plan?.multiple ?? 1), spread: sizing?.spread
+                size: fit?.sizes[$0.id] ?? formulas[$0.provider]?.size(of: plan) ?? Double(plan?.multiple ?? 1), spread: fit?.spreads[$0.id]
             )
         }
     }
@@ -376,7 +384,9 @@ actor Accounts {
     /// An answer that cost something is a line of history. One that cannot be written is logged and lost.
     func spent(_ spend: Spend, by id: String, for profile: String, folder: String?, conversation: String?, since asked: Date) {
         guard spend != Spend(), let account = accounts.first(where: { $0.id == id }) else { return }
-        if let formula = formulas[account.provider] { memory.accounts[id]?.sizing.answered(weighing: formula.weigh(spend)) }
+        if let formula = formulas[account.provider] {
+            memory.accounts[id]?.sizing.answered([spend.model ?? "", spend.speed].compactMap { $0 }.joined(separator: " "), weighing: formula.weigh(spend))
+        }
         let now = Date()
         do {
             try storage.appendServed(Served(

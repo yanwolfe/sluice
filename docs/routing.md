@@ -43,7 +43,10 @@ Claude Code itself last came through with, and until it has come through none ar
 
 A pool's share is each account's week, counted by the account's size: what a point of its week is
 seen to hold, learned from what the account answered with between one rise of its week and the next.
-Until ten rises were seen, it is what the account's plan is taken to hold. The tokens are weighed as
-the provider's meter is found to weigh them, a formula that is fitted with `script/fit.py`, shipped,
-and only checked by the app: `sluice status` says how far each account's size varies. A provider
+Until ten rises were seen, it is what the account's plan is taken to hold. A token of each kind is
+weighed by a formula fitted with `script/fit.py` and shipped. What a model's tokens weigh beside
+another's is learned, from the last 120 rises of all of a provider's accounts together, so a new model
+needs no word from Sluice; until it was behind 20 points of rises, it weighs as the heaviest that was.
+Weights only say how models compare, so the sizes are held to the plans': in the middle, an account is
+as big as its plan is taken to be. `sluice status` says how far each account's size varies. A provider
 without a formula has its accounts sized by their plans' multiples.
