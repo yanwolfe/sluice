@@ -100,13 +100,18 @@ public func relayAccounts() async throws -> [AccountStatus] {
     try JSONDecoder().decode([AccountStatus].self, from: try await relay("GET", "/status"))
 }
 
-/// Forgets a sign-in: the running relay drops it, and the profiles stop listing a name no account has any more.
+/// Forgets a sign-in: the running relay drops it, and the profiles stop listing a name no account has any
+/// more. Signed in again, it is not paused.
 public func forget(provider: String, account label: String) async throws {
     // The account's name is one segment of the address, whatever characters it has.
     guard let segment = label.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { throw CommandError(description: "unreadable account name") }
     _ = try await relay("DELETE", "/accounts/\(provider)/\(segment)")
     // The same name may still be signed in at another provider, and then the profiles keep it.
-    if try await !relayAccounts().contains(where: { $0.label == label }) { try Storage.live.change { $0.forget(account: label) } }
+    let named = try await relayAccounts().contains { $0.label == label }
+    try Storage.live.change { config in
+        config.pause(provider, label, false)
+        if !named { config.forget(account: label) }
+    }
 }
 
 /// Uses a reset an account holds, which cannot be taken back.

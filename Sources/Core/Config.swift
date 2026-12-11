@@ -113,8 +113,11 @@ public struct Config: Codable, Sendable, Equatable {
     }
 
     public func paused(_ provider: String, _ label: String) -> Bool {
-        paused.contains("\(provider)/\(label)")
+        paused.contains(Self.pausing(provider, label))
     }
+
+    /// How `paused` names an account.
+    static func pausing(_ provider: String, _ label: String) -> String { "\(provider)/\(label)" }
 
     /// The profile an account belongs to.
     public func profile(ofAccount label: String) -> String {

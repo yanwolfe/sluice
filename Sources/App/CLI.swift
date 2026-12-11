@@ -61,6 +61,12 @@ private func said(_ identity: Identity) -> String {
     identity.account.map { "\(identity.client) signed in as \($0)" } ?? "\(identity.client) not signed in"
 }
 
+/// Fails unless the relay has `provider`'s account `label`.
+private func requireAccount(_ provider: String, _ label: String) async throws {
+    let known = try await relayAccounts().filter { $0.provider == provider }.map(\.label)
+    guard known.contains(label) else { fail("no \(provider) account \(label); there is: \(known.sorted().joined(separator: ", "))") }
+}
+
 /// The values given for a repeatable option, e.g. every `--folder <path>`.
 private func values(of option: String, in arguments: [String]) -> [String] {
     arguments.indices.filter { arguments[$0] == option }.map { index in
@@ -134,10 +140,7 @@ func command(_ arguments: [String]) async throws {
         if let pasted = values(of: "--code", in: arguments).first { return print(try await finishSignIn(pasted: pasted)) }
         let profile = values(of: "--profile", in: arguments).first, account = values(of: "--account", in: arguments).first
         let provider = words.dropFirst().first { $0 != profile && $0 != account } ?? "claude"
-        if let account {
-            let known = try await relayAccounts().filter { $0.provider == provider }.map(\.label)
-            guard known.contains(account) else { fail("no \(provider) account \(account); there is: \(known.sorted().joined(separator: ", "))") }
-        }
+        if let account { try await requireAccount(provider, account) }
         if arguments.contains("--remote") {
             print(try await remoteSignInAddress(provider: provider, profile: profile, account: account))
             return FileHandle.standardError.write(Data("""
@@ -295,8 +298,7 @@ func command(_ arguments: [String]) async throws {
         print("Removed the \(words[2]) account \(words[3]).")
     case ("account", let verb) where verb == "pause" || verb == "resume":
         guard words.count == 4 else { fail("usage: sluice account \(verb) <provider> <account>") }
-        let known = try await relayAccounts().filter { $0.provider == words[2] }.map(\.label)
-        guard known.contains(words[3]) else { fail("no \(words[2]) account \(words[3]); there is: \(known.sorted().joined(separator: ", "))") }
+        try await requireAccount(words[2], words[3])
         try Storage.live.change { $0.pause(words[2], words[3], verb == "pause") }
         print(verb == "pause" ? "The \(words[2]) account \(words[3]) is paused: it serves no work, and none of its resets is used." : "The \(words[2]) account \(words[3]) serves its profile again.")
     case ("account", "refill"):

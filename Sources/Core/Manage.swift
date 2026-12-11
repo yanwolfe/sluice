@@ -74,8 +74,8 @@ public extension Config {
     }
 
     mutating func pause(_ provider: String, _ label: String, _ on: Bool) {
-        paused.removeAll { $0 == "\(provider)/\(label)" }
-        if on { paused.append("\(provider)/\(label)") }
+        paused.removeAll { $0 == Self.pausing(provider, label) }
+        if on { paused.append(Self.pausing(provider, label)) }
     }
 
     /// Whether pools use the resets they hold without being asked.
