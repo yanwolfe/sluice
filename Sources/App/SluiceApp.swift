@@ -198,12 +198,19 @@ private let program = Bundle.main.executableURL!
         if let told = try? await sluice?.relay.status() { accounts = told }
     }
 
+    func pause(_ account: AccountStatus, _ on: Bool) {
+        change { $0.pause(account.provider, account.label, on) }
+    }
+
     /// Changes the profiles, and shows the change at once. A refused one is said until the next that holds.
     private func change(_ edit: (inout Config) throws -> Void) {
         attempt {
             config = try Storage.live.change(edit)
             // The relay's own list follows at the next refresh.
-            for index in accounts.indices { accounts[index].profile = config.profile(ofAccount: accounts[index].label) }
+            for index in accounts.indices {
+                accounts[index].profile = config.profile(ofAccount: accounts[index].label)
+                accounts[index].paused = config.paused(accounts[index].provider, accounts[index].label)
+            }
         }
     }
 

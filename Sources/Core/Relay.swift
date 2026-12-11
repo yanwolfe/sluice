@@ -243,15 +243,19 @@ public final class Relay: Sendable {
                     }
                 }
             }
-            let candidates: [Account], profile: String, pool: [Account]
+            let candidates: [Account], profile: String, pool: [Account], paused: Bool
             do {
-                (profile, candidates, pool) = try await accounts.candidates(provider: id, pin: pin, folder: request.callerFolder, conversation: conversation?.id, model: model)
+                (profile, candidates, pool, paused) = try await accounts.candidates(provider: id, pin: pin, folder: request.callerFolder, conversation: conversation?.id, model: model)
             } catch {
                 return try await writer.send(500, text: "sluice: \(error)")
             }
             // Work whose folder is not known is taken for the default profile's.
             if request.callerFolder == nil { log("a \(id) request came from a program whose folder could not be read", kept: true) }
             guard !candidates.isEmpty else {
+                if paused {
+                    let which = pin.map { "\(provider.name) account \($0) is" } ?? "\(provider.name) accounts are"
+                    return try await writer.send(403, text: "sluice: profile \(profile)'s \(which) paused. Resume \(pin == nil ? "one" : "it") in the panel or with: sluice account resume \(id) <account>")
+                }
                 let wanted = pin.map { "the \(provider.name) account \($0)" } ?? "a \(provider.name) account"
                 return try await writer.send(403, text: "sluice: profile \(profile) does not have \(wanted), and work is only paid by its own profile's accounts. See: sluice status")
             }

@@ -73,6 +73,11 @@ public extension Config {
         if starred { profiles[profile, default: Profile()].starred.append(provider) }
     }
 
+    mutating func pause(_ provider: String, _ label: String, _ on: Bool) {
+        paused.removeAll { $0 == "\(provider)/\(label)" }
+        if on { paused.append("\(provider)/\(label)") }
+    }
+
     /// Whether pools use the resets they hold without being asked.
     mutating func useResets(_ on: Bool) {
         autoResets = on

@@ -92,6 +92,8 @@ sluice \(Sluice.version)
 
   sluice account move <account> <profile>        the account serves that profile from now on
   sluice account remove <provider> <account>     forget the sign-in
+  sluice account pause <provider> <account>      send it no work and use none of its resets, keeping the sign-in
+  sluice account resume <provider> <account>     undo that
   sluice account refill <provider> <account> <reset>
                                                  use a reset the account holds, by its id in `status --json`;
                                                  what it refills is whole again at once, and it cannot be taken back
@@ -156,7 +158,7 @@ func command(_ arguments: [String]) async throws {
                 let plan = row.plan.map { ($0.business ? "business " : "") + $0.tier }
                 // Said only once the week has shown it: how well its provider's formula holds on this account.
                 let size = row.spread.map { "1% of its week is \(Int(row.size).formatted(.number.notation(.compactName))) weighed tokens ±\(Int(($0 * 100).rounded()))%" }
-                print("  " + [row.provider, row.label, plan, row.problem ?? (windows.isEmpty ? "no usage reported" : windows.joined(separator: ", ")), size, "\(row.warmConversations) warm"].compactMap { $0 }.joined(separator: "  "))
+                print("  " + [row.provider, row.label, plan, row.paused ? "paused" : nil, row.problem ?? (windows.isEmpty ? "no usage reported" : windows.joined(separator: ", ")), size, "\(row.warmConversations) warm"].compactMap { $0 }.joined(separator: "  "))
             }
         }
         if rows.isEmpty { print("No accounts. Run: sluice login") }
@@ -284,6 +286,12 @@ func command(_ arguments: [String]) async throws {
         guard words.count == 4 else { fail("usage: sluice account remove <provider> <account>") }
         try await forget(provider: words[2], account: words[3])
         print("Removed the \(words[2]) account \(words[3]).")
+    case ("account", let verb) where verb == "pause" || verb == "resume":
+        guard words.count == 4 else { fail("usage: sluice account \(verb) <provider> <account>") }
+        let known = try await relayAccounts().filter { $0.provider == words[2] }.map(\.label)
+        guard known.contains(words[3]) else { fail("no \(words[2]) account \(words[3]); there is: \(known.sorted().joined(separator: ", "))") }
+        try Storage.live.change { $0.pause(words[2], words[3], verb == "pause") }
+        print(verb == "pause" ? "The \(words[2]) account \(words[3]) is paused: it serves no work, and none of its resets is used." : "The \(words[2]) account \(words[3]) serves its profile again.")
     case ("account", "refill"):
         guard words.count == 5 else { fail("usage: sluice account refill <provider> <account> <reset>") }
         try await useReset(words[4], provider: words[2], account: words[3])

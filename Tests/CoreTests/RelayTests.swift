@@ -397,6 +397,33 @@ private actor Hits {
         withExtendedLifetime(server) {}
     }
 
+    /// An account its owner wants back is sent no work, not even by a pin, and has none of its resets used
+    /// unasked, until it is resumed. What is seen of it is still said.
+    @Test func aPausedAccountServesNothingAndHasNoResetUsedUntilResumed() async throws {
+        let stored = ["a", "b"].map { Account(provider: "fake", subject: $0, organization: nil, label: $0, accessToken: "", refreshToken: "", expiresAt: .distantFuture) }
+        // b has a reset that lapses within the hour, on a week it has used some of: one used unasked if any is.
+        let lapses = Date().addingTimeInterval(3600).timeIntervalSinceReferenceDate
+        let memory = try JSONDecoder().decode(Memory.self, from: Data(#"""
+        {"accounts":{"fake/b":{"windows":[{"name":"7d","used":0.2,"resetsAt":9000000000}],"scoped":[],
+          "resets":[{"id":"r","refills":["7d"],"left":1,"usable":true,"expiresAt":\#(lapses)}],"sizing":{}}}}
+        """#.utf8))
+        let config = OSAllocatedUnfairLock(initialState: try JSONDecoder().decode(Config.self, from: Data(#"{"autoResets":true,"paused":["fake/b"]}"#.utf8)))
+        let accounts = try Accounts(storage: Storage(loadAccounts: { stored }, storeAccounts: { _ in }, config: { config.withLock { $0 } }, storeConfig: { _ in }, loadMemory: { memory }, storeMemory: { _ in }))
+        func pinned(_ label: String?) async throws -> (accounts: [String], paused: Bool) {
+            let found = try await accounts.candidates(provider: "fake", pin: label, folder: nil, conversation: nil, model: nil)
+            return (found.accounts.map(\.label), found.paused)
+        }
+        #expect(try await pinned(nil).accounts == ["a"])
+        let toB = try await pinned("b")
+        #expect(toB.accounts.isEmpty && toB.paused)
+        #expect(await accounts.due(stored[1]) == nil)
+        #expect(try await accounts.status().map(\.paused) == [false, true])
+
+        config.withLock { $0.pause("fake", "b", false) }
+        #expect(try await pinned("b").accounts == ["b"])
+        #expect(await accounts.due(stored[1])?.id == "r")
+    }
+
     @Test func aPinDoesNotReachIntoAnotherProfile() async throws {
         let config = try JSONDecoder().decode(Config.self, from: Data(#"{"profiles":{"work":{"accounts":["w"]}}}"#.utf8))
         let stored = ["w", "mine"].map { Account(provider: "fake", subject: $0, organization: nil, label: $0, accessToken: "", refreshToken: "", expiresAt: .distantFuture) }

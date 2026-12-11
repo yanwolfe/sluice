@@ -77,6 +77,8 @@ public struct AccountStatus: Codable, Sendable {
     /// formula, the weighed tokens in a point of the week: as seen, or as its plan is taken to give until
     /// enough was seen. Otherwise its plan's multiple.
     public var size: Double
+    /// Paused by the user: it serves no work and none of its resets is used.
+    public var paused = false
     /// How far the size seen varies from one rise of the week to the next, as a share of it; nil until
     /// one is seen. Wide for long, the provider counts otherwise than the formula and the weights learned say.
     public var spread: Double?
@@ -109,7 +111,7 @@ actor Accounts {
         var sampled: [Window]?
         /// No reset is used on it unasked: one is being used there now, or one was and it is not known
         /// to have gone well.
-        var paused = false
+        var resetsHeld = false
     }
 
     /// Why an account cannot serve, until it next answers.
@@ -155,7 +157,7 @@ actor Accounts {
                 provider: $0.provider, label: $0.label, profile: config.profile(ofAccount: $0.label), plan: plan,
                 windows: live.windows, scoped: live.scoped, resets: live.resets,
                 warmConversations: memory.router.warmConversations(on: $0.id, now: now), lastAnswered: run[$0.id]?.answered, streaming: run[$0.id]?.streaming ?? 0, problem: run[$0.id]?.problem?.words(provider: $0.provider),
-                size: fit?.sizes[$0.id] ?? formulas[$0.provider]?.size(of: plan) ?? Double(plan?.multiple ?? 1), spread: fit?.spreads[$0.id]
+                size: fit?.sizes[$0.id] ?? formulas[$0.provider]?.size(of: plan) ?? Double(plan?.multiple ?? 1), paused: config.paused($0.provider, $0.label), spread: fit?.spreads[$0.id]
             )
         }
     }
@@ -189,12 +191,14 @@ actor Accounts {
     /// The profile the caller's folder belongs to, and the accounts to try for a request for `model`, in
     /// order: its pool at the provider, or of that pool the one account a pin in the address names. With
     /// them, all of the accounts the request could be answered by, for when those tried all refuse.
-    func candidates(provider: String, pin: String?, folder: String?, conversation: String?, model: String?) throws -> (profile: String, accounts: [Account], pool: [Account]) {
+    /// `paused` says whether paused accounts were left out of the pool.
+    func candidates(provider: String, pin: String?, folder: String?, conversation: String?, model: String?) throws -> (profile: String, accounts: [Account], pool: [Account], paused: Bool) {
         let config = try storage.config()
         let profile = folder.map { config.profile(for: $0) } ?? Config.defaultProfile
         var pool = config.pool(accounts.filter { $0.provider == provider }, for: profile)
         if let pin { pool = pool.filter { $0.label == pin } }
-        return (profile, order(pool, pinned: pin != nil, conversation: conversation, model: model), pool)
+        let working = pool.filter { !config.paused($0.provider, $0.label) }
+        return (profile, order(working, pinned: pin != nil, conversation: conversation, model: model), working, working.count < pool.count)
     }
 
     /// The accounts of `pool` to try for a request for `model`, in order: without those barred or whose
@@ -310,15 +314,16 @@ actor Accounts {
         if standings.contains(where: { $0.spent(for: model).isEmpty }) {
             return memory.router.order(standings, conversation: nil, model: model, now: now).first.flatMap(account).map(Back.open)
         }
-        guard usesResets, let pick = memory.router.refill(standings.filter { run[$0.account]?.paused != true }, model: model), let account = account(pick.account) else { return nil }
-        run[account.id, default: Run()].paused = true
+        guard usesResets, let pick = memory.router.refill(standings.filter { run[$0.account]?.resetsHeld != true }, model: model), let account = account(pick.account) else { return nil }
+        run[account.id, default: Run()].resetsHeld = true
         return .reset(account, pick.reset)
     }
 
     /// A reset of the account's to use with no request waiting, on the same terms.
     func due(_ account: Account, now: Date = Date()) -> Reset? {
-        guard usesResets, run[account.id]?.paused != true, let reset = memory.router.due(standing(account, now: now), now: now) else { return nil }
-        run[account.id, default: Run()].paused = true
+        guard usesResets, (try? storage.config())?.paused(account.provider, account.label) == false, run[account.id]?.resetsHeld != true,
+              let reset = memory.router.due(standing(account, now: now), now: now) else { return nil }
+        run[account.id, default: Run()].resetsHeld = true
         return reset
     }
 
@@ -327,7 +332,7 @@ actor Accounts {
     /// A reset's use on the account is over. Resets are used on it unasked again where that went well or
     /// the provider refused in so many words; otherwise not until a person uses one there, or the relay restarts.
     func usedReset(on id: String, well: Bool) {
-        run[id, default: Run()].paused = !well
+        run[id, default: Run()].resetsHeld = !well
     }
 
     /// The provider did not take the reset. It is not offered again until the account's resets are next read.

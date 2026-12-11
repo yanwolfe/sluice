@@ -13,7 +13,7 @@ extension StatusLine.Pool {
             dry: burn.flatMap { accounts.dry(burn: $0, now: now) },
             account: accounts.filter { $0.lastAnswered != nil }.max { $0.lastAnswered! < $1.lastAnswered! }?.label,
             today: total > 0 ? accounts.map { account in
-                Forecast.rises(account.samples(in: samples)).filter { $0.at >= today }.map(\.by).reduce(0, +) * account.size / total
+                Forecast.rises(account.serves ? account.samples(in: samples) : []).filter { $0.at >= today }.map(\.by).reduce(0, +) * account.size / total
             }.reduce(0, +) : nil
         )
     }

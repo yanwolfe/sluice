@@ -8,6 +8,7 @@ by that profile's accounts. They are changed with the `sluice` command, and a ch
 sluice profile add work
 sluice profile claim work --folder ~/work --owner acme
 sluice account move me@work.example work
+sluice account pause claude spare@work.example   # no work and no resets until: sluice account resume
 sluice profile rename work "Day job"         # what it is shown as; its name stays `work`
 sluice profile color work purple
 sluice profile star work claude              # that pool's share is shown in the menu bar
@@ -36,7 +37,10 @@ edited by hand too:
 }
 ```
 
-Beside `profiles`, `"statusLine"` lists what the [status line](status-line.md) says.
+Beside `profiles`, `"statusLine"` lists what the [status line](status-line.md) says, and `"paused"` the
+accounts, as `"claude/spare@work.example"`, that serve no work and have none of their resets used until
+they are resumed, in the panel or with the command. A paused account keeps its sign-in and its profile,
+its usage is still shown, and its pool counts it as used up.
 
 - **`label`** and **`color`** are how the profile is shown: the label in place of its name, the color
   as a dot beside it. The name stays what its folders and the commands go by, and `default` can be

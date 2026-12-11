@@ -61,6 +61,9 @@ public struct Config: Codable, Sendable, Equatable {
     public internal(set) var statusLine = StatusLine.usual
     /// The app replaces itself with a newer release when there is one.
     public internal(set) var autoUpdate = true
+    /// Accounts, as `<provider>/<label>`, that serve no work and have none of their resets used until they
+    /// are resumed. Their sign-ins and what was seen of them are kept, and their usage is still read.
+    public internal(set) var paused: [String] = []
 
     public init() {}
 
@@ -70,6 +73,7 @@ public struct Config: Codable, Sendable, Equatable {
         autoResets = try keys.decodeIfPresent(Bool.self, forKey: .autoResets) ?? false
         statusLineOn = try keys.decodeIfPresent(Bool.self, forKey: .statusLineOn) ?? true
         autoUpdate = try keys.decodeIfPresent(Bool.self, forKey: .autoUpdate) ?? true
+        paused = try keys.decodeIfPresent([String].self, forKey: .paused) ?? []
         statusLine = try (keys.decodeIfPresent([String].self, forKey: .statusLine))?.map { name in
             guard let item = StatusLine.Item(rawValue: name) else {
                 throw DecodingError.dataCorruptedError(forKey: .statusLine, in: keys, debugDescription: "no status line item \(name); there is: \(StatusLine.Item.allCases.map(\.rawValue).joined(separator: ", "))")
@@ -87,9 +91,10 @@ public struct Config: Codable, Sendable, Equatable {
         if !statusLineOn { try keys.encode(false, forKey: .statusLineOn) }
         if statusLine != StatusLine.usual { try keys.encode(statusLine, forKey: .statusLine) }
         if !autoUpdate { try keys.encode(false, forKey: .autoUpdate) }
+        if !paused.isEmpty { try keys.encode(paused, forKey: .paused) }
     }
 
-    private enum CodingKeys: CodingKey { case profiles, autoResets, statusLineOn, statusLine, autoUpdate }
+    private enum CodingKeys: CodingKey { case profiles, autoResets, statusLineOn, statusLine, autoUpdate, paused }
 
     /// Every profile's name, the default first.
     public var names: [String] { [Self.defaultProfile] + profiles.keys.filter { $0 != Self.defaultProfile }.sorted() }
@@ -105,6 +110,10 @@ public struct Config: Codable, Sendable, Equatable {
         if let claim = claims.filter({ (directory.trimmingSuffix("/") + "/").hasPrefix($0.folder) }).max(by: { $0.folder.count < $1.folder.count }) { return claim.name }
         guard profiles.values.contains(where: { !$0.owners.isEmpty }), let owner = owner(directory) else { return Self.defaultProfile }
         return profiles.first { $0.value.owners.contains { $0.lowercased() == owner } }?.key ?? Self.defaultProfile
+    }
+
+    public func paused(_ provider: String, _ label: String) -> Bool {
+        paused.contains("\(provider)/\(label)")
     }
 
     /// The profile an account belongs to.

@@ -18,25 +18,27 @@ struct Pool: Identifiable {
 extension AccountStatus {
     var id: String { provider + ":" + label }
     var budget: SluiceCore.Window? { windows.budget }
+    /// Whether work may go to it. One that cannot serve, or is paused, has nothing to give its pool, so it
+    /// counts as used up, and what its week does is not the pool's doing.
+    var serves: Bool { problem == nil && !paused }
 }
 
 extension [AccountStatus] {
-    /// How much of a pool of these is used: each account's budget, by its size. An account
-    /// that cannot serve has nothing to give, so it counts as used up.
+    /// How much of a pool of these is used: each account's budget, by its size.
     var used: Double {
         let total = map(\.size).reduce(0, +)
-        return total > 0 ? map { $0.size * ($0.problem == nil ? Swift.min($0.budget?.used ?? 0, 1) : 1) }.reduce(0, +) / total : 0
+        return total > 0 ? map { $0.size * ($0.serves ? Swift.min($0.budget?.used ?? 0, 1) : 1) }.reduce(0, +) / total : 0
     }
 
     /// The share of a pool of these used per hour over the last day, as the readings say.
     func burn(_ samples: [Sample], now: Date) -> Double? {
         let day = now.addingTimeInterval(-86400)
-        return Forecast.burn(map { account in (account.samples(in: samples).filter { $0.at >= day }, account.size) }, from: day, to: now)
+        return Forecast.burn(map { account in (account.serves ? account.samples(in: samples).filter { $0.at >= day } : [], account.size) }, from: day, to: now)
     }
 
     /// When a pool of these has nothing left at that rate; nil when it lasts.
     func dry(burn: Double, now: Date) -> Date? {
-        Forecast.dry(map { Member(size: $0.size, used: $0.budget?.used ?? 0, resetsAt: $0.budget?.resetsAt) }, burn: burn, now: now)
+        Forecast.dry(map { Member(size: $0.size, used: $0.serves ? $0.budget?.used ?? 0 : 1, resetsAt: $0.budget?.resetsAt) }, burn: burn, now: now)
     }
 }
 
@@ -196,7 +198,21 @@ struct AccountRow: View {
                     Image(systemName: "person.crop.circle.fill").font(.caption).foregroundStyle(.secondary)
                         .help("\(client) itself is signed in as this account in this profile. What \(client) does outside Sluice is this account's; its requests are paid by the whole pool.")
                 }
+                if account.paused {
+                    Button { running.pause(account, false) } label: {
+                        Text("Paused").font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 1).background(Color.primary.opacity(0.1), in: Capsule())
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).disabled(actions == nil)
+                    .help("No work goes to it and none of its resets is used. Click to resume")
+                }
                 if actions != nil {
+                    if !account.paused, !removing {
+                        Button { running.pause(account, true) } label: { Image(systemName: "pause.circle").font(.caption) }
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .help("Pause: no work goes to it and none of its resets is used until it is resumed. Its sign-in and usage stay")
+                            .opacity(hovered ? 1 : 0)
+                            .moves(.easeOut(duration: 0.12), with: hovered)
+                    }
                     if removing {
                         Confirm { running.remove(account) }
                             .help("Sluice forgets this sign-in and stops using the account. Signing it in again needs the browser")
@@ -236,6 +252,8 @@ struct AccountRow: View {
                         Clock(at: limit.resetsAt, now: now)
                     }
                     .fadesIn(limit.name != tightest?.name)
+                    // Its usage still shows, as its owner may use it, but it is no part of the pool now.
+                    .opacity(account.paused ? 0.45 : 1)
                 }
             }
             if opened, !holds.isEmpty {
